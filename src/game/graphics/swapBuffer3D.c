@@ -1021,117 +1021,42 @@ void SysPause_Main_Active(void)
     }
 }
 
-NONMATCH_FUNC void SysPause_Func_207FC10(BOOL useEngineB)
+RUSH_INLINE void CopyAttr3(GXOamAttr *d, const GXOamAttr *s)
 {
-    // https://decomp.me/scratch/iIxdp -> 90.77%
-#ifdef NON_MATCHING
-    GXOamAttr *oamList3 = OAMSystem__GetList3(useEngineB);
-    GXOamAttr *oamList2 = OAMSystem__GetList2(useEngineB);
+    d->_3 = s->_3;
+}
 
-    GXOamAttr *oamPtr = &oamList2[OAMSYSTEM_OAM_LIST_SIZE - 1 - OAMSystem__GetOAMCount(useEngineB)];
-    for (u16 i = 0; i < OAMSYSTEM_OAM_COUNT; i++)
+void SysPause_Func_207FC10(BOOL useEngineB)
+{
+    GXOamAttr *dst;
+    GXOamAttr *src;
+    u16 i;
+    u32 index;
+
+    src = OAMSystem__GetList3(useEngineB);
+    dst = OAMSystem__GetList2(useEngineB);
+
+    GXOamAttr *oamPtr = &dst[OAMSYSTEM_OAM_LIST_SIZE - 1 - OAMSystem__GetOAMCount(useEngineB)];
+    for (i = 0; i < OAMSYSTEM_OAM_COUNT; i++)
     {
-        for (u32 index = OAMSystem__GetListMap(useEngineB, i); index != 0xFFFF; oamPtr++)
+        for (index = OAMSystem__GetListMap(useEngineB, i); index != 0xFFFF; oamPtr++)
         {
-            MI_CpuCopy16(&oamList3[index], oamPtr, sizeof(GXOamAttr) - sizeof(u16));
-            index = oamList3[index]._3;
+            MI_CpuCopy16(&src[index], oamPtr, sizeof(GXOamAttr) - sizeof(u16));
+            index = src[index]._3;
         }
     }
 
-    GXOamAttr *oamList2_2 = (GXOamAttr *)OAMSystem__GetList2(useEngineB);
-    GXOamAttr *oamList1   = (GXOamAttr *)OAMSystem__GetList1(useEngineB);
-    for (u16 i = 0; i < OAMSystem__GetOAMAffineCount(useEngineB); i++)
+    dst = (GXOamAttr *)OAMSystem__GetList2(useEngineB);
+    src = (GXOamAttr *)OAMSystem__GetList1(useEngineB);
+    for (i = 0; i < OAMSystem__GetOAMAffineCount(useEngineB); i++)
     {
-        oamList2_2[0]._3 = oamList1[0]._3;
-        oamList2_2[1]._3 = oamList1[1]._3;
-        oamList2_2[2]._3 = oamList1[2]._3;
-        oamList2_2[3]._3 = oamList1[3]._3;
-
-        oamList1 += 4;
-        oamList2_2 += 4;
+        CopyAttr3(dst++, src++);
+        CopyAttr3(dst++, src++);
+        CopyAttr3(dst++, src++);
+        CopyAttr3(dst++, src++);
     }
 
     OAMSystem__SetOAMAffineOffset(useEngineB, OAMSystem__GetOAMAffineCount(useEngineB));
-#else
-    // clang-format off
-	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, lr}
-	mov r7, r0
-	bl OAMSystem__GetList3
-	mov r5, r0
-	mov r0, r7
-	bl OAMSystem__GetList2
-	mov r4, r0
-	mov r0, r7
-	bl OAMSystem__GetOAMCount
-	rsb r0, r0, #0x7f
-	add r6, r4, r0, lsl #3
-	ldr r8, =0x0000FFFF
-	mov r9, #0
-	mov r4, #6
-_0207FC48:
-	mov r0, r7
-	mov r1, r9
-	bl OAMSystem__GetListMap
-	mov r10, r0
-	cmp r10, r8
-	beq _0207FC84
-_0207FC60:
-	mov r1, r6
-	mov r2, r4
-	add r0, r5, r10, lsl #3
-	bl MIi_CpuCopy16
-	add r0, r5, r10, lsl #3
-	ldrh r10, [r0, #6]
-	add r6, r6, #8
-	cmp r10, r8
-	bne _0207FC60
-_0207FC84:
-	add r0, r9, #1
-	mov r0, r0, lsl #0x10
-	mov r9, r0, lsr #0x10
-	cmp r9, #0x20
-	blo _0207FC48
-	mov r0, r7
-	bl OAMSystem__GetList2
-	mov r5, r0
-	mov r0, r7
-	bl OAMSystem__GetList1
-	mov r4, r0
-	mov r0, r7
-	mov r6, #0
-	bl OAMSystem__GetOAMAffineCount
-	cmp r0, #0
-	bls _0207FD10
-_0207FCC4:
-	ldrh r1, [r4, #6]
-	add r0, r6, #1
-	mov r8, r0, lsl #0x10
-	strh r1, [r5, #6]
-	ldrh r2, [r4, #0xe]
-	add r1, r4, #0x18
-	mov r0, r7
-	strh r2, [r5, #0xe]
-	ldrh r3, [r4, #0x16]
-	add r2, r5, #0x18
-	add r4, r4, #0x20
-	strh r3, [r5, #0x16]
-	ldrh r1, [r1, #6]
-	add r5, r5, #0x20
-	mov r6, r8, lsr #0x10
-	strh r1, [r2, #6]
-	bl OAMSystem__GetOAMAffineCount
-	cmp r0, r8, lsr #16
-	bhi _0207FCC4
-_0207FD10:
-	mov r0, r7
-	bl OAMSystem__GetOAMAffineCount
-	mov r1, r0
-	mov r0, r7
-	bl OAMSystem__SetOAMAffineOffset
-	ldmia sp!, {r4, r5, r6, r7, r8, r9, r10, pc}
-
-// clang-format on
-#endif
 }
 
 // DisableSwapBuffersTask

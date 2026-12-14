@@ -6083,7 +6083,7 @@ void Player__GiveScore(Player *player, u32 score)
     StarCombo__InitScoreBonus(player, score);
 
     playerGameStatus.trickBonus += score + starBonus;
-    playerGameStatus.trickBonus = MATH_MIN(playerGameStatus.trickBonus, PLAYER_MAX_SCORE);
+    playerGameStatus.trickBonus = MATH_MIN(playerGameStatus.trickBonus, PLAYER_MAX_SCORE_TRICKBONUS);
 
     player->starComboCount++;
 }

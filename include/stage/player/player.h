@@ -32,7 +32,8 @@ typedef struct ScoreBonus_ ScoreBonus;
 #define PLAYER_TIMEATTACK_LIVES (1) // 1 life
 #define PLAYER_MAX_LIVES        (99)
 
-#define PLAYER_MAX_SCORE (99999999)
+#define PLAYER_MAX_SCORE_TRICKBONUS (99999999)
+#define PLAYER_MAX_SCORE_STARCOMBO  (99999)
 
 #define PLAYER_SCOREBONUS_TRICK        (200)
 #define PLAYER_SCOREBONUS_TRICK_FINISH (400)
@@ -767,8 +768,8 @@ u16 Player__CheckOnCorkscrewPath(Player *player);
 void Player__Action_CorkscrewPath(Player *player, fx32 x, fx32 y, s32 flags, u16 verticalPathType);
 void Player__State_CorkscrewPath(Player *work);
 void Player__HandleCorkscrewPathH(Player *player, fx32 singleLoopLogicalPathLength, s32 horizontalSizePixelsOneLoop, s16 verticalHalfSizePixelsLoop);
-void Player__HandleCorkscrewPathV(Player *player, fx32 singleLoopPathLength, s16 horizontalHalfSizeLoop, s16 verticalSizeLoop, fx32 distanceToRunStraight,
-                                  s16 entryOrEndLineWidth, s16 entryOrEndLineHeight);
+void Player__HandleCorkscrewPathV(Player *player, fx32 singleLoopPathLength, s16 horizontalHalfSizeLoop, s16 verticalSizeLoop, fx32 distanceToRunStraight, s16 entryOrEndLineWidth,
+                                  s16 entryOrEndLineHeight);
 void Player__Action_PipeEnter(Player *player, GameObjectTask *other, u16 angle, s32 timer);
 void Player__State_PipeTravel(Player *work);
 void Player__Action_PipeExit(Player *player, fx32 velocity, BOOL allowTricks, u32 type);

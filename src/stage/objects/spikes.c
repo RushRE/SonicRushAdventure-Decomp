@@ -3,16 +3,6 @@
 #include <game/stage/gameSystem.h>
 
 // --------------------
-// MAPOBJECT PARAMS
-// --------------------
-
-// used in Spikes
-#define mapObjectParam_interval mapObject->left
-
-// used in Spikes2
-#define mapObjectParam_size mapObject->left
-
-// --------------------
 // FUNCTION DECLS
 // --------------------
 
@@ -25,86 +15,17 @@ static void Spikes_State_Extend(Spikes *work);
 static void Spikes_Action_Retract(Spikes *work);
 static void Spikes_State_Retract(Spikes *work);
 
-static void Spikes2_State_Idle(Spikes *work);
+void Spikes2_State_Idle(Spikes *work);
 
 // --------------------
 // VARIABLES
 // --------------------
 
-static u32 sVRAMOffsetTable[] = { 0x0000, 0x0A00, 0x0F00, 0x1200, 0x0000 };
+extern u32 sVRAMOffsetTable[];
 
 // --------------------
 // FUNCTIONS
 // --------------------
-
-Spikes *CreateSpikes2(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
-{
-    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Spikes);
-    if (task == HeapNull)
-        return NULL;
-
-    Spikes *work = TaskGetWork(task, Spikes);
-    TaskInitWork8(work);
-
-    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
-    s8 size = MTM_MATH_CLIP_S8(mapObjectParam_size, 1, 5);
-
-    work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].parent = &work->gameWork.objWork;
-    ObjRect__SetAttackStat(work->gameWork.colliders, OBS_RECT_WORK_ATTR_NORMAL, OBS_RECT_HITPOWER_DEFAULT);
-    ObjRect__SetDefenceStat(work->gameWork.colliders, OBS_RECT_ATTR_NO_HIT(OBS_RECT_WORK_ATTR_NONE), OBS_RECT_DEFPOWER_INVINCIBLE);
-    work->gameWork.objWork.collisionObj           = NULL;
-    work->gameWork.collisionObject.work.parent    = &work->gameWork.objWork;
-    work->gameWork.collisionObject.work.diff_data = StageTask__DefaultDiffData;
-    work->gameWork.collisionObject.work.flag |= STAGE_TASK_OBJCOLLISION_FLAG_FLIP_TILE_ANGLE;
-
-    switch (mapObject->id)
-    {
-        case MAPOBJECT_274:
-        case MAPOBJECT_275:
-            ObjRect__SetBox2D(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].rect, -26, -12, -21, 32 * (size - 1) + 12);
-            work->gameWork.collisionObject.work.width  = 24;
-            work->gameWork.collisionObject.work.height = 32 * size;
-            work->gameWork.collisionObject.work.ofst_x = -16;
-            work->gameWork.collisionObject.work.ofst_y = -16;
-            break;
-
-        default:
-            ObjRect__SetBox2D(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].rect, -16, -24, 32 * (size - 1) + 16, -21);
-            work->gameWork.collisionObject.work.width  = 32 * size;
-            work->gameWork.collisionObject.work.height = 24;
-            work->gameWork.collisionObject.work.ofst_x = -16;
-            work->gameWork.collisionObject.work.ofst_y = -20;
-
-            if (Player__UseUpsideDownGravity(x, y))
-                work->gameWork.collisionObject.work.flag |= STAGE_TASK_OBJCOLLISION_FLAG_FLIP_TILE_ANGLE;
-
-            SetTaskState(&work->gameWork.objWork, Spikes2_State_Idle);
-            break;
-    }
-
-    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
-
-    switch (mapObject->id)
-    {
-        case MAPOBJECT_273:
-            work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_FLIP_Y;
-            break;
-
-        case MAPOBJECT_275:
-            work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_FLIP_X;
-            break;
-    }
-
-    return work;
-}
-
-void SetSpikesAnimation(Spikes *work, u16 anim)
-{
-    StageTask__SetAnimation(&work->gameWork.objWork, anim);
-
-    work->gameWork.objWork.obj_2d->ani.vramPixels[GRAPHICS_ENGINE_A] = work->gameWork.objWork.obj_2d->spriteRef->engineRef[GRAPHICS_ENGINE_A].vramPixels + sVRAMOffsetTable[anim];
-    work->gameWork.objWork.obj_2d->ani.vramPixels[GRAPHICS_ENGINE_B] = work->gameWork.objWork.obj_2d->spriteRef->engineRef[GRAPHICS_ENGINE_B].vramPixels + sVRAMOffsetTable[anim];
-}
 
 void Spikes_Action_Idle(Spikes *work)
 {

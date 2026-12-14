@@ -1213,27 +1213,29 @@ void EventManager__State_Boss(EventManager *work)
 
 NONMATCH_FUNC void EventManager__CreateAllEvents(EventManager *work)
 {
-    // https://decomp.me/scratch/0knyk -> 80.10%
+    // https://decomp.me/scratch/fCdHW -> 95.49%
 #ifdef NON_MATCHING
-    s32 width  = mapCamera.camControl.width;
-    s32 height = mapCamera.camControl.height;
-    width--;
-    height--;
+    ViewRect rect;
+    u8 i;
+    s32 width = mapCamera.camControl.width - 1;
+    s32 height = mapCamera.camControl.height - 1;
+    u16 x;
+    u16 y;
 
-    for (u8 t = 0; t < 3; t++)
+    for (i = 0; i < 3; i++) 
     {
-        ViewRect r_on;
-        r_on.left   = 0;
-        r_on.right  = width;
-        r_on.top    = 0;
-        r_on.bottom = height;
-
-        EventManager__sVars.objectSpawnFunc = Map__CreateObjectLists[t];
-        for (u16 by = 0; by <= r_on.bottom >> 8; by++)
+        EventManager__sVars.objectSpawnFunc3 = Map__CreateObjectLists[i];
+        
+        rect.left = 0;
+        rect.top = 0;
+        rect.right = width;
+        rect.bottom = height;
+        
+        for (y = rect.top >> 8; y <= rect.bottom >> 8; y++) 
         {
-            for (u16 bx = 0; bx <= r_on.left << 8; bx++)
+            for (x = rect.left >> 8; x <= rect.right >> 8; x++) 
             {
-                EventManager__sVars.objectSpawnFunc3(work, bx, by, &r_on, NULL, 0x00);
+                EventManager__sVars.objectSpawnFunc3(work, x, y, &rect, NULL, 0x00);
             }
         }
     }

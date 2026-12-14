@@ -196,56 +196,28 @@ void ObjDraw__TintSprite(void *fileData, u16 animID, u8 row, BOOL useEngineB)
     }
 }
 
-NONMATCH_FUNC GXRgb ObjDraw__TintColor(GXRgb inputColor, s16 iR, s16 iG, s16 iB)
+GXRgb ObjDraw__TintColor(GXRgb inputColor, s16 iR, s16 iG, s16 iB)
 {
-    // https://decomp.me/scratch/fJd4a -> 79.70%
-#ifdef NON_MATCHING
-    s16 r = iR + ((inputColor & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT);
-    s16 g = iG + ((inputColor & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT);
-    s16 b = iB + ((inputColor & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT);
+    s16 r = ((inputColor & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT) + iR;
+    s16 g = ((inputColor & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT) + iG;
+    s16 b = ((inputColor & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT) + iB;
 
-    return GX_RGB(MATH_CLAMP(r, 0, 31), MATH_CLAMP(g, 0, 31), MATH_CLAMP(b, 0, 31));
-#else
-    // clang-format off
-	stmdb sp!, {r3, lr}
-	and ip, r0, #0x1f
-	add lr, ip, r1
-	and ip, r0, #0x3e0
-	and r1, r0, #0x7c00
-	add r1, r3, r1, asr #10
-	mov r0, lr, lsl #0x10
-	mov r3, r0, asr #0x10
-	add r2, r2, ip, asr #5
-	mov r0, r2, lsl #0x10
-	mov r1, r1, lsl #0x10
-	cmp r3, #0x1f
-	mov r0, r0, asr #0x10
-	mov r1, r1, asr #0x10
-	movgt r3, #0x1f
-	bgt _02075428
-	cmp r3, #0
-	movlt r3, #0
-_02075428:
-	cmp r0, #0x1f
-	movgt r0, #0x1f
-	bgt _0207543C
-	cmp r0, #0
-	movlt r0, #0
-_0207543C:
-	cmp r1, #0x1f
-	movgt r1, #0x1f
-	bgt _02075450
-	cmp r1, #0
-	movlt r1, #0
-_02075450:
-	orr r0, r3, r0, lsl #5
-	orr r0, r0, r1, lsl #10
-	mov r0, r0, lsl #0x10
-	mov r0, r0, lsr #0x10
-	ldmia sp!, {r3, pc}
-
-// clang-format on
-#endif
+    if (r > 0x1F)
+        r = 0x1F;
+    else if (r < 0)
+        r = 0;
+    
+    if (g > 0x1F)
+        g = 0x1F;
+    else if (g < 0)
+        g = 0;
+    
+    if (b > 0x1F)
+        b = 0x1F;
+    else if (b < 0)
+        b = 0;
+    
+    return GX_RGB(r, g, b);
 }
 
 void ObjDraw__TintPaletteRow(u32 row, s16 iR, s16 iG, s16 iB)

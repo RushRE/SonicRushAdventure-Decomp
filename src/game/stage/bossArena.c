@@ -518,26 +518,27 @@ NONMATCH_FUNC void BossArena__InitCamera(BossArenaCamera *camera)
 #ifdef NON_MATCHING
     MI_CpuClear16(camera, sizeof(*camera));
 
-    camera->type                          = BOSSARENACAMERA_TYPE_1;
-    camera->camera.projection.fov         = FLOAT_DEG_TO_IDX(30.0);
-    camera->camera.projection.nearPlane   = FLOAT_TO_FX32(1.0);
-    camera->camera.projection.farPlane    = FLOAT_TO_FX32(2048.0);
-    camera->camera.projection.aspectRatio = FLOAT_DEG_TO_IDX(30.0);
-    camera->camera.projection.position    = FLOAT_TO_FX32(1.0);
-    camera->upDir.x                       = FLOAT_TO_FX32(0.0);
-    camera->upDir.y                       = FLOAT_TO_FX32(1.0);
-    camera->upDir.z                       = FLOAT_TO_FX32(0.0);
-    camera->positionTracker[1].speed      = 0x200;
-    camera->positionTracker[0].speed      = 0x200;
-    camera->amplitudeXZTracker.value      = 0xC8000;
-    camera->amplitudeXZTracker.target     = 0xC8000;
-    camera->amplitudeXZTracker.speed      = 0x200;
-    camera->amplitudeYTracker.value       = 0x3C000;
-    camera->amplitudeYTracker.target      = 0x3C000;
-    camera->amplitudeYTracker.speed       = 0x200;
-    camera->angleTracker.value            = 0;
-    camera->angleTracker.target           = 0;
-    camera->angleTracker.speed            = 0x200;
+    camera->type                      = BOSSARENACAMERA_TYPE_1;
+    camera->camera.config.projFOV     = FLOAT_DEG_TO_IDX(30.0);
+    camera->camera.config.projNear    = FLOAT_TO_FX32(1.0);
+    camera->camera.config.projFar     = FLOAT_TO_FX32(2048.0);
+    camera->camera.config.aspectRatio = FLOAT_TO_FX32(1.3333);
+    camera->camera.config.projScaleW  = FLOAT_TO_FX32(1.0);
+
+    camera->upDir.x = FLOAT_TO_FX32(0.0);
+    camera->upDir.y = FLOAT_TO_FX32(1.0);
+    camera->upDir.z = FLOAT_TO_FX32(0.0);
+
+    camera->positionTracker[0].speed = camera->positionTracker[1].speed = FLOAT_TO_FX32(0.125);
+
+    camera->amplitudeXZTracker.target = camera->amplitudeXZTracker.value = FLOAT_TO_FX32(200.0);
+    camera->amplitudeXZTracker.speed                                     = FLOAT_TO_FX32(0.125);
+
+    camera->amplitudeYTracker.target = camera->amplitudeYTracker.value = FLOAT_TO_FX32(60.0);
+    camera->amplitudeYTracker.speed                                    = FLOAT_TO_FX32(0.125);
+
+    camera->angleTracker.target = camera->angleTracker.value = 0;
+    camera->angleTracker.speed                               = FLOAT_TO_FX32(0.125);
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}

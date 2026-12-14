@@ -41,8 +41,9 @@ void StarCombo__SpawnConfetti(void)
 
         sSprTrickEffects = ObjDataLoad(NULL, "/ac_eff_trick.bac", gGameArchiveCommon);
 
-        AnimatorSpriteDS__Init(&animator, sSprTrickEffects, 0, ANIMATORSPRITEDS_FLAG_NONE, ANIMATOR_FLAG_UNCOMPRESSED_PALETTES | ANIMATOR_FLAG_DISABLE_SPRITE_PARTS, PIXEL_MODE_SPRITE, 0,
-                               PALETTE_MODE_SPRITE, VRAM_OBJ_PLTT, PIXEL_MODE_SPRITE, NULL, PALETTE_MODE_SPRITE, VRAM_DB_OBJ_PLTT, SPRITE_PRIORITY_0, SPRITE_ORDER_0);
+        AnimatorSpriteDS__Init(&animator, sSprTrickEffects, 0, ANIMATORSPRITEDS_FLAG_NONE, ANIMATOR_FLAG_UNCOMPRESSED_PALETTES | ANIMATOR_FLAG_DISABLE_SPRITE_PARTS,
+                               PIXEL_MODE_SPRITE, 0, PALETTE_MODE_SPRITE, VRAM_OBJ_PLTT, PIXEL_MODE_SPRITE, NULL, PALETTE_MODE_SPRITE, VRAM_DB_OBJ_PLTT, SPRITE_PRIORITY_0,
+                               SPRITE_ORDER_0);
         animator.cParam[GRAPHICS_ENGINE_A].palette = PALETTE_ROW_1;
         animator.cParam[GRAPHICS_ENGINE_B].palette = PALETTE_ROW_1;
         AnimatorSpriteDS__ProcessAnimationFast(&animator);
@@ -52,9 +53,9 @@ void StarCombo__SpawnConfetti(void)
             sSpriteVRAMTable[i][GRAPHICS_ENGINE_A] = VRAMSystem__AllocSpriteVram(FALSE, Sprite__GetSpriteSize2FromAnim(sSprTrickEffects, animList[i]));
             sSpriteVRAMTable[i][GRAPHICS_ENGINE_B] = VRAMSystem__AllocSpriteVram(TRUE, Sprite__GetSpriteSize2FromAnim(sSprTrickEffects, animList[i]));
 
-            AnimatorSpriteDS__Init(&animator, sSprTrickEffects, animList[i], ANIMATORSPRITEDS_FLAG_NONE, ANIMATOR_FLAG_UNCOMPRESSED_PIXELS | ANIMATOR_FLAG_DISABLE_PALETTES, PIXEL_MODE_SPRITE,
-                                   sSpriteVRAMTable[i][GRAPHICS_ENGINE_A], PALETTE_MODE_SPRITE, VRAM_OBJ_PLTT, PIXEL_MODE_SPRITE, sSpriteVRAMTable[i][GRAPHICS_ENGINE_B],
-                                   PALETTE_MODE_SPRITE, VRAM_DB_OBJ_PLTT, SPRITE_PRIORITY_0, SPRITE_ORDER_0);
+            AnimatorSpriteDS__Init(&animator, sSprTrickEffects, animList[i], ANIMATORSPRITEDS_FLAG_NONE, ANIMATOR_FLAG_UNCOMPRESSED_PIXELS | ANIMATOR_FLAG_DISABLE_PALETTES,
+                                   PIXEL_MODE_SPRITE, sSpriteVRAMTable[i][GRAPHICS_ENGINE_A], PALETTE_MODE_SPRITE, VRAM_OBJ_PLTT, PIXEL_MODE_SPRITE,
+                                   sSpriteVRAMTable[i][GRAPHICS_ENGINE_B], PALETTE_MODE_SPRITE, VRAM_DB_OBJ_PLTT, SPRITE_PRIORITY_0, SPRITE_ORDER_0);
             AnimatorSpriteDS__ProcessAnimationFast(&animator);
         }
 
@@ -174,11 +175,10 @@ void StarCombo__FailCombo(Player *player)
 
 NONMATCH_FUNC void StarCombo__InitScoreBonus(Player *player, s32 score)
 {
-    // https://decomp.me/scratch/LJJxd -> 93.10%
+    // https://decomp.me/scratch/LJJxd -> 93.17%
 #ifdef NON_MATCHING
     ScoreBonus *scoreBonus;
     s32 d;
-    s32 delay;
 
     if (sSprTrickEffects == NULL || !CheckIsPlayer1(player))
         return;
@@ -213,13 +213,12 @@ NONMATCH_FUNC void StarCombo__InitScoreBonus(Player *player, s32 score)
 
     scoreBonus->displayScore = scoreBonus->score;
     scoreBonus->score += score;
-    if (scoreBonus->score > PLAYER_MAX_SCORE)
-        scoreBonus->score = PLAYER_MAX_SCORE;
+    if (scoreBonus->score > PLAYER_MAX_SCORE_STARCOMBO)
+        scoreBonus->score = PLAYER_MAX_SCORE_STARCOMBO;
 
-    for (d = 0, delay = 8; d < 5; d++)
+    for (d = 0; d < 5; d++)
     {
-        scoreBonus->digitDelay[d] = delay;
-        delay += 2;
+        scoreBonus->digitDelay[d] = 8 + d * 2;
     }
 
     scoreBonus->comboCancelTimer = 16;
@@ -1208,7 +1207,7 @@ void TrickConfetti__Create(void)
                                    PIXEL_MODE_SPRITE, sSpriteVRAMTable[i + 2][GRAPHICS_ENGINE_A], PALETTE_MODE_SPRITE, VRAM_OBJ_PLTT, PIXEL_MODE_SPRITE,
                                    sSpriteVRAMTable[i + 2][GRAPHICS_ENGINE_B], PALETTE_MODE_SPRITE, VRAM_DB_OBJ_PLTT, SPRITE_PRIORITY_0, SPRITE_ORDER_5);
 
-            work->animators[i].work.cParam.palette = paletteRows[i];
+            work->animators[i].work.cParam.palette               = paletteRows[i];
             work->animators[i].cParam[GRAPHICS_ENGINE_A].palette = work->animators[i].cParam[GRAPHICS_ENGINE_B].palette = work->animators[i].work.cParam.palette;
         }
     }
