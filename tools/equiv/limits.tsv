@@ -1,0 +1,48 @@
+# Sonic Rush Adventure equivalence check: the parameters that only have some values.
+#
+# Past a table the original reads whatever follows it in its memory, and C's tables are followed by something else, so a
+# case there says nothing of the function. The same goes for a buffer in the stack.
+# A line has the function, the number of the parameter (from 0), its values and why: the callers were read for each one.
+# The values are how many there are, from 0 ("4"); how many and how far apart ("32*2": 0, 2 .. 62); or a list of them,
+# up to 14 ("0,1,8").
+FontWindowFrame__DrawPiece	7	4	the width, PIECE_SIZE_8 to _64: FontWindowFrame__DrawSpriteWindow passes the first three
+FontWindowFrame__DrawPiece	8	4	the height, the same
+FontWindowMWControl__Load	3	4	FontWindowMWFrames: every caller passes one of its four values or a window's own frame
+TilePixels__CopyEvenColumns	2	32*2	even: TilePixels__CopyArea copies an odd column apart, before and after
+TilePixels__CopyEvenColumns	4	32*2	even: TilePixels__CopyArea copies an odd column apart, before and after
+TilePixels__CopyEvenColumns	8	32*2	even: TilePixels__CopyArea copies an odd column apart, before and after
+TilePixels__CopyFewColumns256	2	0,1,2,3,4,8,9,10,11,12	the columns are inside a tile of both images, so inside its copy of the line: TilePixels__CopyAnyColumns256
+TilePixels__CopyFewColumns256	4	0,1,2,3,4,8	the same
+TilePixels__CopyFewColumns256	8	0,1,2,3,4,8,9,10,11,12	the same
+PictureSprite__AddOAM	3	4	the index of the width: PictureSprite__GetSideIndex gives it to both callers
+PictureSprite__AddOAM	4	4	the index of the height, the same
+MapSys__SetTargetOffset	0	2	one of the two cameras
+MapSys__Func_2009190	0	2	one of the two cameras
+MapSys__Func_20091B0	0	2	one of the two cameras
+MapSys__Func_20091D0	0	2	one of the two cameras
+MapSys__Func_20091F0	0	2	one of the two cameras
+MapSys__HandleX	1	2	one of the two cameras
+MapSys__HandleYTwoScreens	1	2	one of the two cameras
+MapSys__HandleY	1	2	one of the two cameras
+MapSys__HandleCamBoundsX	1	2	one of the two cameras
+MapSys__HandleCamBoundsY	1	2	one of the two cameras
+MapSys__HandleHBounds	1	2	one of the two cameras
+MapSys__HandleVBounds	1	2	one of the two cameras
+MapSys__HandleMaxSpeedX	1	2	one of the two cameras
+MapSys__HandleMaxSpeedY	1	2	one of the two cameras
+MapSys__FollowTargetX	1	2	one of the two cameras
+MapSys__FollowTargetY	1	2	one of the two cameras
+MapSys__FollowOtherCameraX	1	2	one of the two cameras
+MapSys__FollowOtherCameraY	1	2	one of the two cameras
+MapSys__CheckLookReturned	1	2	one of the two cameras
+MapSys__HandleLookBounds	1	2	one of the two cameras
+EventManager__CreateEventsInRect	1	2	one of the two cameras
+MenuBackground__LoadOne	2	2	the two pictures there are: past them it reads what follows its table
+VikingCupStageSelectMenu__GetRecord	0	15	the courses its table has: past them the original reads its stack
+SeaMapManager__DiscoverMap_Pixel	0	200	the 192 columns of the map and some past them, which it leaves
+SeaMapManager__DiscoverMap_Pixel	1	80	the 72 rows of the map and some past them, which it leaves
+SeaMapManager__FillRowSpans	3	288	the rows of the route: both callers keep them between 0 and 288
+SeaMapManager__FillRowSpans	4	289	the same, and one past the last
+NameMenu__SetTextPage	1	7	the pages its tables have
+CreateBoss2Ball	3	3	the size of the ball, BOSS2_BALL_S to _L: the stage spawns the only three (and three tables of the function have that many)
+EffectButtonPrompt__Create	1	0,1	both callers (playerSequence.c) pass 0, the d-pad, or 1, the jump button; the two tables end there
