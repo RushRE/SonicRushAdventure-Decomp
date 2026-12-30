@@ -6,7 +6,7 @@
 #include <game/graphics/background.h>
 #include <game/graphics/paletteAnimation.h>
 #include <game/graphics/swapBuffer3D.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/input/touchField.h>
 #include <game/text/fontFile.h>
 
@@ -103,7 +103,7 @@ typedef struct SoundTest_
     AnimatorMDL aniLog;
     AnimatorMDL aniSea;
     u32 timer;
-    Unknown2056570 activeTrackTextRenderer;
+    TileCanvas activeTrackTextRenderer;
     void *activeTrackTextRenderer_data;
     u16 koalaAnim;
     void (*stateDraw3D)(struct SoundTest_ *work);
@@ -148,7 +148,7 @@ typedef struct SoundTest_
         TouchArea touchAreas[5];
     };
 
-    Unknown2056570 selectedTrackTextRenderer;
+    TileCanvas selectedTrackTextRenderer;
     void *selectedTrackTextRenderer_data;
     u16 btnRightRepeatTimer;
     u16 btnLeftRepeatTimer;

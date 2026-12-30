@@ -14,7 +14,7 @@
 #include <game/stage/gameSystem.h>
 #include <game/file/archiveFile.h>
 #include <game/file/fileUnknown.h>
-#include <game/util/unknown204BE48.h>
+#include <game/util/tweenTask.h>
 
 // resources
 #include <resources/narc/emdm_lz7.h>
@@ -1024,7 +1024,7 @@ NONMATCH_FUNC void ReleaseEmeraldCollectedScreenGraphics(EmeraldCollectedScreenW
 
     for (aniModel = &work->aniEmerald3D[0]; aniModel != &work->aniEmerald3D[1]; aniModel++)
     {
-        AnimatorMDL__ProcessAnimation(aniModel);
+        AnimatorMDL__Release(aniModel);
     }
 
     NNS_G3dResDefaultRelease(work->mdlEmerald);
@@ -1266,7 +1266,7 @@ void EmeraldCollectedScreen_State_MoveEmeraldIntoPlace(EmeraldCollectedScreen *w
     if (lerpPercent > FLOAT_TO_FX32(1.0))
         lerpPercent = FLOAT_TO_FX32(1.0);
 
-    Task__Unknown204BE48__LerpVec3(&aniEmerald3D->work.translation, &startPos, &process->emeraldTargetPos, lerpPercent, -FLOAT_TO_FX32(0.5));
+    TweenVec3(&aniEmerald3D->work.translation, &startPos, &process->emeraldTargetPos, lerpPercent, -FLOAT_TO_FX32(0.5));
 
     if ((padInput.btnPress & PAD_BUTTON_A) != 0 || TOUCH_HAS_PUSH(touchInput.flags) != 0)
     {
@@ -1696,7 +1696,7 @@ void ProcessSparklesForEmeraldCollectedScreen(EmeraldCollectedScreenSparkles *wo
                 if (particle->inactiveTime == 0)
                 {
                     u16 angle = mtMathRand();
-                    (void)Task__Unknown204BE48__Rand();
+                    (void)GetRandomDisplayNumber();
 
                     particle->pos.x = work->originPos.x + FX32_TO_WHOLE((((s16)mtMathRand()) >> 4) * work->spawnRange);
                     particle->pos.y = work->originPos.y + FX32_TO_WHOLE((((s16)mtMathRand()) >> 4) * work->spawnRange);

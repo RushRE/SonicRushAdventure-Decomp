@@ -299,8 +299,8 @@ NONMATCH_FUNC void SwingRope_HandleNodePositions(SwingRope *work)
     {
         s16 progress = swingProgress - FLOAT_TO_FX32(1.0);
 
-        swingAngle      = mtLerpEx2(progress, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(30.004), 1);
-        nodeOffsetAngle = -mtLerpEx2(progress, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(30.0), 3);
+        swingAngle      = mtLerpEx(progress, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(30.004), 1);
+        nodeOffsetAngle = -mtLerpEx(progress, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(30.0), 3);
     }
     else if (swingProgress < FLOAT_TO_FX32(3.0))
     {
@@ -313,8 +313,8 @@ NONMATCH_FUNC void SwingRope_HandleNodePositions(SwingRope *work)
     {
         s16 progress = swingProgress - FLOAT_TO_FX32(3.0);
 
-        swingAngle      = mtLerpEx2(progress, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(150.0), 1);
-        nodeOffsetAngle = mtLerpEx2(progress, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(30.0), 3);
+        swingAngle      = mtLerpEx(progress, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(150.0), 1);
+        nodeOffsetAngle = mtLerpEx(progress, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(30.0), 3);
     }
 
     work->nodeAngle[0]       = swingAngle;

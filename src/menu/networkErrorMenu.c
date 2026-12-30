@@ -174,7 +174,7 @@ void CreateNetworkErrorMenu(BOOL isDownloadPlayEnd)
         FontAnimator__LoadFont2(&work->fontAnimator, &work->fontWindow, 8, windowStartX, windowStartY, windowSizeX, windowSizeY, GRAPHICS_ENGINE_B, SPRITE_PRIORITY_0,
                                 SPRITE_ORDER_1, PALETTE_ROW_0);
         FontAnimator__LoadMPCFile(&work->fontAnimator, mpc);
-        FontAnimator__SetCallbackType(&work->fontAnimator, 1);
+        FontAnimator__SetPaletteID(&work->fontAnimator, 1);
         FontAnimator__LoadPaletteFunc2(&work->fontAnimator);
         FontAnimator__SetMsgSequence(&work->fontAnimator, GetNetworkErrorMenuErrorMessage());
         FontAnimator__InitStartPos(&work->fontAnimator, 1, 0);
@@ -186,7 +186,7 @@ void CreateNetworkErrorMenu(BOOL isDownloadPlayEnd)
             FontAnimator__LoadFont2(&work->fontAnimator2, &work->fontWindow, 8, PIXEL_TO_TILE(16), PIXEL_TO_TILE(160), PIXEL_TO_TILE(120), PIXEL_TO_TILE(16), GRAPHICS_ENGINE_B,
                                     SPRITE_PRIORITY_0, SPRITE_ORDER_1, PALETTE_ROW_0);
             FontAnimator__LoadMPCFile(&work->fontAnimator2, mpc);
-            FontAnimator__SetCallbackType(&work->fontAnimator2, 1);
+            FontAnimator__SetPaletteID(&work->fontAnimator2, 1);
             FontAnimator__SetMsgSequence(&work->fontAnimator2, 55);
             FontAnimator__InitStartPos(&work->fontAnimator2, 2, 0);
             FontAnimator__LoadCharacters(&work->fontAnimator2, 0);
@@ -204,7 +204,7 @@ void CreateNetworkErrorMenu(BOOL isDownloadPlayEnd)
                 FontAnimator__LoadFont2(fntAniDigit, &work->fontWindow, 8, i + PIXEL_TO_TILE(152), PIXEL_TO_TILE(160), PIXEL_TO_TILE(16), PIXEL_TO_TILE(16), GRAPHICS_ENGINE_B,
                                         SPRITE_PRIORITY_0, SPRITE_ORDER_1, PALETTE_ROW_0);
                 FontAnimator__LoadMPCFile(fntAniDigit, mpc);
-                FontAnimator__SetCallbackType(fntAniDigit, 1);
+                FontAnimator__SetPaletteID(fntAniDigit, 1);
 
                 u16 digit = FX_DivS32(errorCode, digitPos);
                 errorCode -= digit * digitPos;

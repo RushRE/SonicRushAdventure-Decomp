@@ -1,7 +1,7 @@
 #include <hub/hubBgCircleEffect.h>
 #include <game/system/allocator.h>
 #include <game/graphics/swapBuffer3D.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // --------------------
 // CONSTANTS/MACROS
@@ -247,7 +247,7 @@ void InitHubBGCircleEffectPalette(GXRgb *colors, void *background, fx32 percent)
     GXRgb *bgPalette = (GXRgb *)GetBackgroundPalette(background)->data;
     for (s32 c = 0; c < 0x10; c++)
     {
-        s32 color = FX32_TO_WHOLE(Unknown2051334__Func_20516B8(FX32_FROM_WHOLE(bgPalette[c] & 0x1F), FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(1.0), percent));
+        s32 color = FX32_TO_WHOLE(InterpolateLinear(FX32_FROM_WHOLE(bgPalette[c] & 0x1F), FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(1.0), percent));
         colors[c] = GX_RGB(color, color, color);
     }
 }

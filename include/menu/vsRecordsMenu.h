@@ -4,7 +4,7 @@
 #include <game/system/task.h>
 #include <game/graphics/sprite.h>
 #include <game/text/fontWindow.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/input/touchField.h>
 
 // --------------------
@@ -33,7 +33,7 @@ typedef struct VSRecordsMenu_
         AnimatorSprite aniRecords[2];
     };
     FontWindow *fontWindow;
-    Unknown2056570 digitUnknown[2][2][3];
+    TileCanvas digitUnknown[2][2][3];
     GXScrFmtText *digitPixels;
 } VSRecordsMenu;
 

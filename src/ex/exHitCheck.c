@@ -205,7 +205,7 @@ NONMATCH_FUNC BOOL exHitCheckTask_AddHitCheck(exHitCheck *work)
 
     if (work->type == EXHITCHECK_TYPE_ACTIVE_PLAYER)
     {
-        if (work->input.sIsSonicBarrierEffect == TRUE)
+        if (work->input.isSonicBarrierEffect == TRUE)
         {
             if (sIsSonicBarrierHitCheckListAvailable)
             {
@@ -217,7 +217,7 @@ NONMATCH_FUNC BOOL exHitCheckTask_AddHitCheck(exHitCheck *work)
                 return FALSE;
             }
         }
-        else if (work->input.sIsRepelledProjectile == TRUE)
+        else if (work->input.isRepelledProjectile == TRUE)
         {
             if (sIsRepelledProjectileHitCheckListAvailable)
             {
@@ -229,7 +229,7 @@ NONMATCH_FUNC BOOL exHitCheckTask_AddHitCheck(exHitCheck *work)
                 return FALSE;
             }
         }
-        else if (work->input.sIsBlazeFireballEffect == TRUE)
+        else if (work->input.isBlazeFireballEffect == TRUE)
         {
             if (sIsBlazeFireballHitCheckListAvailable)
             {

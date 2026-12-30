@@ -33,7 +33,7 @@ typedef void (*MappingsQueueReadFunc)(MappingsQueueEntry *entry);
 
 struct MappingsQueueInfo
 {
-    u32 _021120DC[2];
+    u32 vramLocation[2];
     u8 bgTileDimensions[24][2];
     u8 bgTileSize[24];
 };
@@ -52,7 +52,7 @@ static MappingsQueueEntry *sMappingsListEnd;
 static const MappingsQueueReadFunc sReadTable[] = { Mappings__ReadMappingsFunc1, Mappings__ReadMappingsFunc2 };
 
 static const struct MappingsQueueInfo sMappingsQueueSystem = {
-    ._021120DC = {
+    .vramLocation = {
         HW_BG_VRAM, HW_DB_BG_VRAM
     },
 
@@ -112,6 +112,61 @@ static const struct MappingsQueueInfo sMappingsQueueSystem = {
 };
 
 // --------------------
+// INLINE FUNCTIONS
+// --------------------
+
+#ifdef NON_MATCHING
+// The tiles of a text background's screen, to a side
+#define BG_SCREEN_SIZE 32
+
+// Where each screen of a text background of 512 x 512 pixels starts, in tiles
+#define BG_SCREEN_TOP_LEFT     (0 * BG_SCREEN_SIZE * BG_SCREEN_SIZE)
+#define BG_SCREEN_TOP_RIGHT    (1 * BG_SCREEN_SIZE * BG_SCREEN_SIZE)
+#define BG_SCREEN_BOTTOM_LEFT  (2 * BG_SCREEN_SIZE * BG_SCREEN_SIZE)
+#define BG_SCREEN_BOTTOM_RIGHT (3 * BG_SCREEN_SIZE * BG_SCREEN_SIZE)
+
+RUSH_INLINE u16 LimitToScreen(u16 offset, u16 size)
+{
+    return offset + size > BG_SCREEN_SIZE ? BG_SCREEN_SIZE - offset : size;
+}
+
+// Every measure is in tiles.
+RUSH_INLINE void SetQueueEntry(MappingsQueueEntry *entry, u8 *dst, u32 dstWidth, u32 dstOffset, void *src, u32 srcWidth, u32 srcOffset, u16 width, u16 height, u32 tileSize)
+{
+    entry->type              = 0;
+    entry->dstMappingsStride = tileSize * dstWidth;
+    entry->dstMappingsOffset = tileSize * dstOffset;
+    entry->dstMappingsPtr    = dst;
+    entry->srcMappingsPtr    = src;
+    entry->srcMappingsStride = tileSize * srcWidth;
+    entry->srcMappingsOffset = tileSize * srcOffset;
+    entry->displayWidth      = tileSize * width;
+    entry->displayHeight     = height;
+}
+
+RUSH_INLINE void SetScreenEntry(MappingsQueueEntry *entry, u8 *dst, u32 screen, u16 dstX, u16 dstY, void *src, s32 srcWidth, s32 srcX, s32 srcY, u16 width, u16 height)
+{
+    SetQueueEntry(entry, dst, BG_SCREEN_SIZE, screen + dstX + BG_SCREEN_SIZE * dstY, src, srcWidth, srcX + srcWidth * srcY, width, height, sizeof(GXScrFmtText));
+}
+
+RUSH_INLINE void CopyMappingsRows(MappingsQueueEntry *entry, u8 *src)
+{
+    u8 *dst       = &entry->dstMappingsPtr[entry->dstMappingsOffset];
+    u16 rows      = entry->displayHeight;
+    u16 size      = entry->displayWidth;
+    u32 srcStride = entry->srcMappingsStride;
+    u16 dstStride = entry->dstMappingsStride;
+
+    while (rows-- != 0)
+    {
+        RenderCore_DMACopy(src, dst, size);
+        src += srcStride;
+        dst += dstStride;
+    }
+}
+#endif
+
+// --------------------
 // FUNCTIONS
 // --------------------
 
@@ -141,204 +196,128 @@ NONMATCH_FUNC void Mappings__ReadMappingsCompressed(void *srcMappingsPtr, fx32 x
 {
     // https://decomp.me/scratch/lQAQP -> 71.20%
 #ifdef NON_MATCHING
-    void *vramLocation[] = { VRAM_BG, VRAM_DB_BG };
+    u32 vramLocation[] = { sMappingsQueueSystem.vramLocation[0], sMappingsQueueSystem.vramLocation[1] };
+    MappingsQueueEntry *entry;
 
-    BOOL useEngineB;
-    if ((s32)mode >= MAPPINGS_MODE_TEXT_256x256_A && mode < MAPPINGS_MODE_TEXT_256x256_B)
-        useEngineB = FALSE;
-    else
-        useEngineB = TRUE;
+    BOOL useEngineB = !((s32)mode >= MAPPINGS_MODE_TEXT_256x256_A && (s32)mode < MAPPINGS_MODE_TEXT_256x256_B);
+    s32 tileSize    = sMappingsQueueSystem.bgTileSize[mode];
+    u8 *dst         = (u8 *)vramLocation[useEngineB] + 0x10000 * screenBaseA + 0x800 * screenBaseBlock;
 
-    s32 tileSize = sMappingsQueueSystem.bgTileSize[mode];
-
-    if (!flag)
+    if (flag == 0)
     {
+        // A text background of more than 256 pixels is in several screens of 32 x 32 tiles
         switch ((s32)mode)
         {
             case MAPPINGS_MODE_TEXT_512x512_A:
             case MAPPINGS_MODE_TEXT_512x512_B:
-                if (offsetX < 32 && offsetY + displayHeight > 32)
+                if (offsetX < BG_SCREEN_SIZE && offsetY + displayHeight > BG_SCREEN_SIZE)
                 {
-                    MappingsQueueEntry *entry = Mappings__AddToList();
+                    entry = Mappings__AddToList();
                     if (HeapNull == entry)
                         return;
 
-                    fx32 y2;
-                    u16 offsetY2;
-                    u16 displayHeight2;
-                    if (offsetY > 32)
+                    s32 srcY;
+                    u16 dstY, height;
+                    if (offsetY > BG_SCREEN_SIZE)
                     {
-                        y2             = y;
-                        offsetY2       = offsetY;
-                        displayHeight2 = displayHeight;
+                        // An error of the original's: the screens above aren't taken from the line, so it goes past this one.
+                        srcY   = y;
+                        dstY   = offsetY;
+                        height = displayHeight;
                     }
                     else
                     {
-                        y2             = (y + 32 - offsetY);
-                        displayHeight2 = displayHeight + (32 - offsetY);
-                        offsetY2       = 0;
+                        s32 above = BG_SCREEN_SIZE - offsetY;
+                        srcY      = (u16)(y + above);
+                        dstY      = 0;
+                        height    = displayHeight - above;
                     }
 
-                    s32 srcMappingsOffset = x + width * y2;
-                    s32 v22               = offsetX + displayWidth;
-                    if (offsetX + displayWidth > 32)
-                        v22 = 32 - offsetX;
-
-                    s32 dstMappingPos = offsetX + 32 * offsetY2;
-                    s32 displayWidth2;
-                    if (offsetX + displayWidth > 32)
-                        displayWidth2 = v22;
-                    else
-                        displayWidth2 = displayWidth;
-
-                    entry->type              = 0;
-                    entry->dstMappingsStride = 64;
-                    entry->dstMappingsOffset = sizeof(GXScrFmtText) * (dstMappingPos + 2048);
-                    entry->dstMappingsPtr    = &vramLocation[useEngineB][0x10000 * screenBaseA + 0x800 * screenBaseBlock];
-                    entry->srcMappingsPtr    = srcMappingsPtr;
-                    entry->srcMappingsStride = sizeof(GXScrFmtText) * width;
-                    entry->srcMappingsOffset = sizeof(GXScrFmtText) * srcMappingsOffset;
-                    entry->displayWidth      = sizeof(GXScrFmtText) * displayWidth2;
-                    entry->displayHeight     = displayHeight2;
+                    SetScreenEntry(entry, dst, BG_SCREEN_BOTTOM_LEFT, offsetX, dstY, srcMappingsPtr, width, x, srcY, LimitToScreen(offsetX, displayWidth), height);
                 }
 
-                if ((offsetX + displayWidth) > 32 && (offsetY + displayHeight) > 32)
+                if (offsetX + displayWidth > BG_SCREEN_SIZE && offsetY + displayHeight > BG_SCREEN_SIZE)
                 {
-                    MappingsQueueEntry *entry = Mappings__AddToList();
+                    entry = Mappings__AddToList();
                     if (HeapNull == entry)
                         return;
 
-                    u16 v27;
-                    u16 v28;
-                    u16 v29;
-                    if (offsetX > 32)
+                    s32 srcX, srcY;
+                    u16 dstX, dstY, columns, height;
+                    if (offsetX > BG_SCREEN_SIZE)
                     {
-                        v27 = x;
-                        v28 = offsetX - 32;
-                        v29 = displayWidth;
+                        srcX    = x;
+                        dstX    = offsetX - BG_SCREEN_SIZE;
+                        columns = displayWidth;
                     }
                     else
                     {
-                        v27 = x + 32 - offsetX;
-                        v29 = displayWidth - (32 - offsetX);
-                        v28 = 0;
+                        s32 before = BG_SCREEN_SIZE - offsetX;
+                        srcX       = (u16)(x + before);
+                        dstX       = 0;
+                        columns    = displayWidth - before;
                     }
 
-                    u16 v30;
-                    u16 v31;
-                    u16 v32;
-                    if (offsetY > 32)
+                    if (offsetY > BG_SCREEN_SIZE)
                     {
-                        v30 = y;
-                        v31 = offsetY;
-                        v32 = displayHeight;
+                        srcY   = y; // the same error
+                        dstY   = offsetY;
+                        height = displayHeight;
                     }
                     else
                     {
-                        v32 = displayHeight - (32 - offsetY);
-                        v30 = y + 32 - offsetY;
-                        v31 = 0;
+                        s32 above = BG_SCREEN_SIZE - offsetY;
+                        srcY      = (u16)(y + above);
+                        dstY      = 0;
+                        height    = displayHeight - above;
                     }
 
-                    entry->type              = 0;
-                    entry->dstMappingsStride = 64;
-                    entry->dstMappingsOffset = sizeof(GXScrFmtText) * (v28 + 32 * v31 + 3072);
-                    entry->dstMappingsPtr    = &vramLocation[useEngineB][0x10000 * screenBaseA + 0x800 * screenBaseBlock];
-                    entry->srcMappingsPtr    = srcMappingsPtr;
-                    entry->srcMappingsStride = sizeof(GXScrFmtText) * width;
-                    entry->srcMappingsOffset = sizeof(GXScrFmtText) * (v27 + width * v30);
-                    entry->displayWidth      = sizeof(GXScrFmtText) * v29;
-                    entry->displayHeight     = v32;
+                    SetScreenEntry(entry, dst, BG_SCREEN_BOTTOM_RIGHT, dstX, dstY, srcMappingsPtr, width, srcX, srcY, columns, height);
                 }
                 // fallthrough
 
             case MAPPINGS_MODE_TEXT_512x256_A:
             case MAPPINGS_MODE_TEXT_512x256_B:
-                if (offsetX < 32 && offsetY < 32)
+                if (offsetX < BG_SCREEN_SIZE && offsetY < BG_SCREEN_SIZE)
                 {
-                    MappingsQueueEntry *entry = Mappings__AddToList();
+                    entry = Mappings__AddToList();
                     if (HeapNull == entry)
                         return;
 
-                    s32 v36;
-                    s32 v37 = offsetX + displayWidth;
-                    if (offsetX + displayWidth >= 32)
-                        v37 = 32 - offsetX;
-                    else
-                        v36 = displayWidth;
-
-                    if (offsetX + displayWidth >= 32)
-                        v36 = v37;
-
-                    s32 v35;
-                    s32 v38 = offsetY + displayHeight;
-                    if (offsetY + displayHeight <= 32)
-                        v35 = displayHeight;
-                    else
-                        v38 = 32 - offsetY;
-
-                    if (offsetY + displayHeight > 32)
-                        v35 = v38;
-
-                    entry->type              = 0;
-                    entry->dstMappingsStride = 64;
-                    entry->dstMappingsOffset = sizeof(GXScrFmtText) * (offsetX + 32 * offsetY);
-                    entry->dstMappingsPtr    = &vramLocation[useEngineB][0x10000 * screenBaseA + 0x800 * screenBaseBlock];
-                    entry->srcMappingsPtr    = srcMappingsPtr;
-                    entry->srcMappingsStride = sizeof(GXScrFmtText) * width;
-                    entry->srcMappingsOffset = sizeof(GXScrFmtText) * (x + width * y);
-                    entry->displayWidth      = sizeof(GXScrFmtText) * v36;
-                    entry->displayHeight     = v35;
+                    SetScreenEntry(entry, dst, BG_SCREEN_TOP_LEFT, offsetX, offsetY, srcMappingsPtr, width, x, y, LimitToScreen(offsetX, displayWidth),
+                                   LimitToScreen(offsetY, displayHeight));
                 }
 
-                if (offsetX + displayWidth > 32 && offsetY < 32)
+                if (offsetX + displayWidth > BG_SCREEN_SIZE && offsetY < BG_SCREEN_SIZE)
                 {
-                    MappingsQueueEntry *entry = Mappings__AddToList();
-                    if (HeapNull != entry)
+                    entry = Mappings__AddToList();
+                    if (HeapNull == entry)
+                        return;
+
+                    if (offsetX > BG_SCREEN_SIZE)
                     {
-                        if (offsetX <= 0x20)
-                        {
-                            x += 32 - offsetX;
-                            displayWidth -= (32 - offsetX);
-                            offsetX = 0;
-                        }
-                        else
-                        {
-                            offsetX -= 32;
-                        }
-
-                        if (offsetY + displayHeight > 32)
-                            displayHeight = 32 - offsetY;
-
-                        entry->type              = 0;
-                        entry->dstMappingsStride = 64;
-                        entry->dstMappingsOffset = sizeof(GXScrFmtText) * (offsetX + 32 * offsetY + 1024);
-                        entry->dstMappingsPtr    = &vramLocation[useEngineB][0x10000 * screenBaseA + 0x800 * screenBaseBlock];
-                        entry->srcMappingsPtr    = srcMappingsPtr;
-                        entry->srcMappingsStride = sizeof(GXScrFmtText) * width;
-                        entry->srcMappingsOffset = sizeof(GXScrFmtText) * (x + width * y);
-                        entry->displayWidth      = sizeof(GXScrFmtText) * displayWidth;
-                        entry->displayHeight     = displayHeight;
+                        offsetX -= BG_SCREEN_SIZE;
                     }
+                    else
+                    {
+                        s32 before = BG_SCREEN_SIZE - offsetX;
+                        x          = (u16)(x + before);
+                        displayWidth -= before;
+                        offsetX = 0;
+                    }
+
+                    SetScreenEntry(entry, dst, BG_SCREEN_TOP_RIGHT, offsetX, offsetY, srcMappingsPtr, width, x, y, displayWidth, LimitToScreen(offsetY, displayHeight));
                 }
                 return;
         }
     }
 
-    MappingsQueueEntry *entry = Mappings__AddToList();
-    if (HeapNull != entry)
-    {
-        s32 bgTileWidth          = sMappingsQueueSystem.bgTileDimensions[mode][0];
-        entry->type              = 0;
-        entry->dstMappingsStride = tileSize * bgTileWidth;
-        entry->dstMappingsOffset = tileSize * (offsetX + offsetY * bgTileWidth);
-        entry->dstMappingsPtr    = &vramLocation[useEngineB][0x10000 * screenBaseA + 0x800 * screenBaseBlock];
-        entry->srcMappingsPtr    = srcMappingsPtr;
-        entry->srcMappingsStride = tileSize * width;
-        entry->srcMappingsOffset = tileSize * (x + width * y);
-        entry->displayWidth      = tileSize * displayWidth;
-        entry->displayHeight     = displayHeight;
-    }
+    entry = Mappings__AddToList();
+    if (HeapNull == entry)
+        return;
+
+    s32 bgWidth = sMappingsQueueSystem.bgTileDimensions[mode][0];
+    SetQueueEntry(entry, dst, bgWidth, offsetX + offsetY * bgWidth, srcMappingsPtr, width, x + width * y, displayWidth, displayHeight, tileSize);
 #else
     // clang-format off
     stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -795,14 +774,7 @@ NONMATCH_FUNC static void Mappings__ReadMappingsFunc1(MappingsQueueEntry *entry)
 {
     // TODO: research this func more
 #ifdef NON_MATCHING
-    u8 *dstMappingsPtr = &entry->dstMappingsPtr[entry->dstMappingsOffset];
-    u8 *srcMappingsPtr = &entry->srcMappingsPtr[entry->srcMappingsOffset];
-    for (u16 i = (entry->displayHeight - 1); i > 0; i--)
-    {
-        RenderCore_DMACopy(srcMappingsPtr, dstMappingsPtr, entry->displayWidth);
-        srcMappingsPtr += entry->srcMappingsStride;
-        dstMappingsPtr += entry->dstMappingsStride;
-    }
+    CopyMappingsRows(entry, &entry->srcMappingsPtr[entry->srcMappingsOffset]);
 #else
     // clang-format off
     stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -843,22 +815,9 @@ NONMATCH_FUNC static void Mappings__ReadMappingsFunc2(MappingsQueueEntry *entry)
     // TODO: research this func more
 #ifdef NON_MATCHING
     if (MI_GetCompressionType(entry->srcMappingsPtr) != 0)
-    {
         RenderCore_CPUCopyCompressed(entry->srcMappingsPtr, &entry->dstMappingsPtr[entry->dstMappingsOffset]);
-    }
     else
-    {
-        u32 v2 = (entry->displayHeight - 1);
-
-        u8 *dstMappingsPtr = &entry->dstMappingsPtr[entry->dstMappingsOffset];
-        u8 *srcMappingsPtr = &entry->srcMappingsPtr[entry->srcMappingsOffset + sizeof(MICompressionHeader)];
-        for (u16 i = v2; i != 0; i--)
-        {
-            RenderCore_DMACopy(srcMappingsPtr, dstMappingsPtr, entry->displayWidth);
-            srcMappingsPtr += entry->srcMappingsStride;
-            dstMappingsPtr += entry->dstMappingsStride;
-        }
-    }
+        CopyMappingsRows(entry, &entry->srcMappingsPtr[entry->srcMappingsOffset + sizeof(MICompressionHeader)]);
 #else
     // clang-format off
     stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}

@@ -708,11 +708,11 @@ FriendCodeMenu__Func_2165484: // 0x02165484
 	str r2, [sp, #0x18]
 	add r0, r5, r0
 	mov r2, #2
-	bl Unknown2056570__Init
+	bl TileCanvas__Init
 	ldr r0, _02165510 // =0x00000A18
 	mov r1, #2
 	add r0, r5, r0
-	bl Unknown2056570__Func_2056688
+	bl TileCanvas__WriteMappings
 	ldr r0, _02165514 // =FontAnimator__Palettes+0x00000008
 	ldr r1, _02165518 // =0x05000442
 	mov r2, #8
@@ -1051,7 +1051,7 @@ FriendCodeMenu__Func_216571C: // 0x0216571C
 	mov r2, #0x38
 	bl FontWindowAnimator__Load1
 	add r0, sp, #0xec
-	bl FontWindowAnimator__Func_20599C4
+	bl FontWindowAnimator__ReloadGraphics
 	add r0, sp, #0xec
 	bl FontWindowAnimator__Draw
 	add r0, sp, #0xec
@@ -1240,7 +1240,7 @@ FriendCodeMenu__Func_2165904: // 0x02165904
 	mov r4, r0
 	ldr r0, _02165924 // =0x00000A18
 	add r0, r4, r0
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	ldr r0, _02165928 // =0x00000A48
 	ldr r0, [r4, r0]
 	cmp r0, #0
@@ -1307,7 +1307,7 @@ FriendCodeMenu__Main: // 0x02165970
 	mov r0, #0xb1
 	lsl r0, r0, #4
 	add r0, r1, r0
-	bl FontWindowAnimator__Func_20599B4
+	bl FontWindowAnimator__LoadGraphics
 	ldr r0, _021659C0 // =FriendCodeMenu__sVars
 	ldr r1, [r0, #0]
 	ldr r0, _021659C4 // =0x00000A4C
@@ -2317,7 +2317,7 @@ _0216611A:
 	str r6, [sp, #0x14]
 	str r2, [sp, #0x18]
 	mov r1, #2
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 	ldr r0, [sp, #0x1c]
 	cmp r0, #0
 	beq _02166182
@@ -2340,7 +2340,7 @@ _0216611A:
 	ldr r0, [sp, #0x20]
 	ldr r1, [sp, #0x1c]
 	ldr r3, [r5, r3]
-	bl FontFile__Func_2052B7C
+	bl FontFile__DrawCharacter
 _02166182:
 	add r3, r4, #1
 	mov r0, #4
@@ -2354,7 +2354,7 @@ _02166182:
 	lsr r1, r1, #0x10
 	mov r2, #0
 	lsr r3, r3, #0x10
-	bl Unknown2056570__Func_2056958
+	bl TileCanvas__MarkDirty
 	add sp, #0x24
 	pop {r4, r5, r6, r7, pc}
 	nop
@@ -2622,10 +2622,10 @@ FriendCodeMenu__Func_2166398: // 0x02166398
 	mov r4, r0
 	ldr r0, _021663FC // =0x00000A18
 	add r0, r4, r0
-	bl Unknown2056570__Func_2056A58
+	bl TileCanvas__StoreAll
 	ldr r0, _021663FC // =0x00000A18
 	add r0, r4, r0
-	bl Unknown2056570__Func_2056A94
+	bl TileCanvas__UploadDirty
 	ldr r5, _02166400 // =0x00000488
 	mov r1, #0
 	add r0, r4, r5
@@ -2834,7 +2834,7 @@ _02166526:
 	mov r0, #0x40
 	mov r1, #0
 	mov r2, #8
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	add r0, #0xa0
 	lsl r0, r0, #0x10
 	asr r0, r0, #0x10
@@ -2900,7 +2900,7 @@ _0216659E:
 	lsl r1, r1, #0xa
 	mov r2, #0xc
 	str r0, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	pop {r3, pc}
 _021665B2:
 	mov r1, #2
@@ -2911,7 +2911,7 @@ _021665B2:
 	lsr r1, r1, #1
 	mov r2, #8
 	sub r3, #0xc
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	pop {r3, pc}
 	thumb_func_end FriendCodeMenu__Func_2166590
 

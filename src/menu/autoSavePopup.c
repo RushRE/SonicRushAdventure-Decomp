@@ -80,8 +80,8 @@ void InitAutoSavePopupButtons(AutoSavePopup *work)
     FontWindow__Init(&work->fontWindow);
     FontWindow__LoadFromMemory(&work->fontWindow, work->fntAll, TRUE);
 
-    SaveSpriteButton__Func_206515C(&work->spriteButton);
-    SaveSpriteButton__Func_20651D4(&work->spriteButton, 3, 0, 0, 0, 0, &work->fontWindow, work->mpcDmta_lang, 0, 0, 2);
+    ConfirmDialog__Init(&work->dialog);
+    ConfirmDialog__Open(&work->dialog, CONFIRMBUTTONS_TYPE_NONE, GRAPHICS_ENGINE_A, PALETTE_ROW_0, 0, 0, &work->fontWindow, work->mpcDmta_lang, 0, 0, 2);
 }
 
 void ReleaseAutoSavePopup(AutoSavePopup *work)
@@ -116,7 +116,7 @@ void ReleaseAutoSavePopupAssets(AutoSavePopup *work)
 
 void ReleaseAutoSavePopupButtons(AutoSavePopup *work)
 {
-    SaveSpriteButton__Func_20651A4(&work->spriteButton);
+    ConfirmDialog__Release(&work->dialog);
     FontWindow__Release(&work->fontWindow);
 }
 
@@ -124,10 +124,10 @@ void AutoSavePopup_Main_OpenWindow(void)
 {
     AutoSavePopup *work = TaskGetWorkCurrent(AutoSavePopup);
 
-    SaveSpriteButton__RunState2(&work->spriteButton);
+    ConfirmDialog__Process(&work->dialog);
     FontWindow__PrepareSwapBuffer(&work->fontWindow);
 
-    if (SaveSpriteButton__CheckState2Thing(&work->spriteButton))
+    if (ConfirmDialog__IsOpen(&work->dialog))
         SetCurrentTaskMainEvent(AutoSavePopup_Main_TrySave);
 }
 
@@ -135,11 +135,11 @@ void AutoSavePopup_Main_TrySave(void)
 {
     AutoSavePopup *work = TaskGetWorkCurrent(AutoSavePopup);
 
-    SaveSpriteButton__RunState2(&work->spriteButton);
+    ConfirmDialog__Process(&work->dialog);
     FontWindow__PrepareSwapBuffer(&work->fontWindow);
 
     work->saveFailed = TrySaveGameData(SAVE_TYPE_ALL) == FALSE;
-    SaveSpriteButton__Func_206546C(&work->spriteButton);
+    ConfirmDialog__Close(&work->dialog);
 
     SetCurrentTaskMainEvent(AutoSavePopup_Main_CloseWindow);
 }
@@ -148,10 +148,10 @@ void AutoSavePopup_Main_CloseWindow(void)
 {
     AutoSavePopup *work = TaskGetWorkCurrent(AutoSavePopup);
 
-    SaveSpriteButton__RunState2(&work->spriteButton);
+    ConfirmDialog__Process(&work->dialog);
     FontWindow__PrepareSwapBuffer(&work->fontWindow);
 
-    if (SaveSpriteButton__CheckInvalidState2(&work->spriteButton))
+    if (ConfirmDialog__IsClosed(&work->dialog))
     {
         BOOL failed = work->saveFailed;
         DestroyCurrentTask();

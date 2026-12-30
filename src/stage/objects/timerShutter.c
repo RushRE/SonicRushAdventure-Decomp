@@ -83,8 +83,8 @@ NONMATCH_FUNC TimerShutter *CreateTimerShutter(MapObject *mapObject, fx32 x, fx3
     s16 minutes = ClampS32(mapObjectParam_minutes, 0, 9);
     s16 seconds = ClampS32(mapObjectParam_seconds, 0, 59);
 
-    s16 secondsDigit2 = FX_ModS32(seconds, 10);
-    s16 minutesDigit2 = FX_DivS32(minutes, 10);
+    s16 secondsTens = FX_DivS32(seconds, 10);
+    s16 secondsOnes = FX_ModS32(seconds, 10);
 
     ObjObjectAction2dBACLoad(&work->gameWork.objWork, &work->gameWork.animator, aActAcGmkTimerS, GetObjectDataWork(OBJDATAWORK_117), gGameArchiveStage, OBJ_DATA_GFX_NONE);
     ObjObjectActionAllocSprite(&work->gameWork.objWork, 24, GetObjectSpriteRef(OBJDATAWORK_118));
@@ -106,8 +106,8 @@ NONMATCH_FUNC TimerShutter *CreateTimerShutter(MapObject *mapObject, fx32 x, fx3
     u16 timeAnims[4];
     timeAnims[0] = minutes + TIMERSHUTTER_ANI_DIGIT_0;
     timeAnims[1] = TIMERSHUTTER_ANI_COMMA;
-    timeAnims[2] = minutesDigit2 + TIMERSHUTTER_ANI_DIGIT_0;
-    timeAnims[3] = secondsDigit2 + TIMERSHUTTER_ANI_DIGIT_0;
+    timeAnims[2] = secondsTens + TIMERSHUTTER_ANI_DIGIT_0;
+    timeAnims[3] = secondsOnes + TIMERSHUTTER_ANI_DIGIT_0;
 
     AnimatorSpriteDS *aniTimeDigit = work->aniTimeDigits;
     for (s16 i = 0; i < 4; i++)

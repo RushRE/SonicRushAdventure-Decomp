@@ -10,7 +10,7 @@
 #include <game/stage/mapFarSys.h>
 #include <stage/objects/playerSnowboard.h>
 #include <stage/effects/startDash.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 
 // --------------------
 // FUNCTION DECLS
@@ -310,7 +310,7 @@ void StartPlatform_StateCamera_IntroShot(StartPlatform *work)
                                        Lerp(camConfig->startPos.z, camConfig->endPos.z, camConfig->lerpPercent));
     BossArena__SetAmplitudeXZTarget(camera, Lerp(camConfig->amplitudeXZStart, camConfig->amplitudeXZEnd, camConfig->lerpPercent));
     BossArena__SetAmplitudeYTarget(camera, Lerp(camConfig->amplitudeYStart, camConfig->amplitudeYEnd, camConfig->lerpPercent));
-    BossArena__SetAngleTarget(camera, Unknown2066510__LerpAngle(camConfig->angleStart, camConfig->angleEnd, camConfig->lerpPercent));
+    BossArena__SetAngleTarget(camera, VecMath__LerpAngle(camConfig->angleStart, camConfig->angleEnd, camConfig->lerpPercent));
 
     if (TitleCard__GetProgress() >= TITLECARD_PROGRESS_SHOWING_READY_TEXT)
     {
@@ -429,7 +429,7 @@ void StartPlatform_StateCamera_PlatformWalk(StartPlatform *work)
         BossArena__SetAmplitudeXZSpeed(camera, camConfig->lerpPercent);
         BossArena__SetAmplitudeYTarget(camera, Lerp(camConfig->amplitudeYStart, camConfig->amplitudeYEnd, camConfig->lerpPercent));
         BossArena__SetAmplitudeYSpeed(camera, camConfig->lerpPercent);
-        BossArena__SetAngleTarget(camera, Unknown2066510__LerpAngle(camConfig->angleStart, camConfig->angleEnd, camConfig->lerpPercent));
+        BossArena__SetAngleTarget(camera, VecMath__LerpAngle(camConfig->angleStart, camConfig->angleEnd, camConfig->lerpPercent));
         BossArena__SetAngleSpeed(camera, camConfig->lerpPercent);
         Player__SetP2Offset(MultiplyFX(FLOAT_TO_FX32(50.0), camConfig->lerpPercent) - FLOAT_TO_FX32(50.0), 0, 0);
     }

@@ -777,6 +777,8 @@ _021554BC:
 #endif
 }
 
+// Makes the things that stand along one segment of the voyage: the goal's buoys, the scattered rocks, ice and fish of
+// its kind of sea, and the objects the course file places in it.
 NONMATCH_FUNC void SailEventManager__LoadMapObjects(u16 id, fx32 voyageDistance)
 {
     // https://decomp.me/scratch/UOm4n -> 90.31%
@@ -795,9 +797,10 @@ NONMATCH_FUNC void SailEventManager__LoadMapObjects(u16 id, fx32 voyageDistance)
 
     SailVoyageSegment *voyageSegment = &voyageManager->segmentList[id];
 
-    if (eventManager->blockID != 0xFFFE)
+    // one load is skipped when the last one asked for it
+    if (eventManager->blockID == 0xFFFE)
     {
-        eventManager->blockID++;
+        eventManager->blockID = 0xFFFF;
         return;
     }
 
@@ -995,7 +998,9 @@ NONMATCH_FUNC void SailEventManager__LoadMapObjects(u16 id, fx32 voyageDistance)
             stageObject->viewRange        = object->viewRange;
             stageObject->param            = object->param;
             stageObject->angle            = SailVoyageManager__GetAngleForSegmentPos(voyageSegment, stageObject->voyagePosition.z);
-            stageObject->voyagePosition.z = MultiplyFX(stageObject->voyagePosition.z, SailVoyageManager__GetSegmentSize(voyageSegment));
+            // the size is asked first and z read after it, as the game does
+            fx32 segmentSize              = SailVoyageManager__GetSegmentSize(voyageSegment);
+            stageObject->voyagePosition.z = MultiplyFX(stageObject->voyagePosition.z, segmentSize);
             stageObject->objectRef        = object;
             stageObject->voyagePosition.z += voyageSegment->field_24;
             stageObject->voyagePosition.z += voyageManager->field_70;

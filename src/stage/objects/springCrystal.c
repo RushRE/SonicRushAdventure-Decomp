@@ -276,13 +276,13 @@ NONMATCH_FUNC void SpringCrystal_HandleInteractions(OBS_RECT_WORK *rect1, OBS_RE
 
     if (crystalX >= playerX)
     {
-        if (playerX - crystalX > distance)
+        if (crystalX - playerX > distance)
         {
             ObjRect__FuncNoHit(rect1, rect2);
             return;
         }
     }
-    else if (crystalX - playerX > distance)
+    else if (playerX - crystalX > distance)
     {
         ObjRect__FuncNoHit(rect1, rect2);
         return;
@@ -291,8 +291,8 @@ NONMATCH_FUNC void SpringCrystal_HandleInteractions(OBS_RECT_WORK *rect1, OBS_RE
     StageTask__SetAnimation(&springCrystal->gameWork.objWork, springCrystal->gameWork.objWork.userWork + SPRINGCRYSTAL_ANI_ACTIVATED_V);
 
     fx32 force = springCrystal->gameWork.mapObject->left;
-    fx32 velX  = bounceForce[springCrystal->gameWork.mapObject->id - MAPOBJECT_162][2 * type].x;
-    fx32 velY  = bounceForce[springCrystal->gameWork.mapObject->id - MAPOBJECT_162][2 * type].y;
+    fx32 velX  = bounceForce[springCrystal->gameWork.mapObject->id - MAPOBJECT_162][type].x;
+    fx32 velY  = bounceForce[springCrystal->gameWork.mapObject->id - MAPOBJECT_162][type].y;
 
     if (velX >= 0)
         velX += (force << 11);

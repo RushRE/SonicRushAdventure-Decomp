@@ -9,7 +9,7 @@
 // --------------------
 
 NOT_DECOMPILED StageTask *SailTrainingDialog__Create(u16 id);
-NOT_DECOMPILED u16 SailMessageCommon__Func_21729F4(StageTask *work);
+NOT_DECOMPILED u16 SailMessageCommon__GetSelection(StageTask *work);
 NOT_DECOMPILED void SailTrainingFinishedDialog__Create(BOOL allClear);
 NOT_DECOMPILED void SailRetireEvent__CreateFadeOut(void);
 
@@ -154,7 +154,7 @@ void SailTraining_Main_Init(void)
 
     if (work->sailTrainingDialog != NULL && IsStageTaskDestroyed(work->sailTrainingDialog))
     {
-        u16 selection            = SailMessageCommon__Func_21729F4(work->sailTrainingDialog);
+        u16 selection            = SailMessageCommon__GetSelection(work->sailTrainingDialog);
         work->sailTrainingDialog = NULL;
         if (selection != 0)
         {
@@ -249,7 +249,7 @@ void SailTraining_Main_TrainingActive(void)
     }
 
     // auto-heal player
-    if (hud->field_10 == hud->field_28 && hud->field_10 <= FLOAT_TO_FX32(128.0))
+    if (hud->health == hud->healthTrail && hud->health <= FLOAT_TO_FX32(128.0))
         SailPlayer__AddHealth(player, SAILPLAYER_HEALTH_MAX);
 }
 

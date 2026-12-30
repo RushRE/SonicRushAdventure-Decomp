@@ -44,8 +44,8 @@ _02175634:
 	ldmia sp!, {r4, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__ReleaseAssets
 
-	arm_func_start TimeAttackLeaderboardsMenu__Func_2175648
-TimeAttackLeaderboardsMenu__Func_2175648: // 0x02175648
+	arm_func_start TimeAttackLeaderboardsMenu__SetFirstPage
+TimeAttackLeaderboardsMenu__SetFirstPage: // 0x02175648
 	stmdb sp!, {r4, lr}
 	mov r4, r0
 	cmp r1, #0xe
@@ -59,7 +59,7 @@ TimeAttackLeaderboardsMenu__Func_2175648: // 0x02175648
 	ldmia sp!, {r4, pc}
 	.align 2, 0
 _02175674: .word 0x0000FFFF
-	arm_func_end TimeAttackLeaderboardsMenu__Func_2175648
+	arm_func_end TimeAttackLeaderboardsMenu__SetFirstPage
 
 	arm_func_start TimeAttackLeaderboardsMenu__Create
 TimeAttackLeaderboardsMenu__Create: // 0x02175678
@@ -107,20 +107,20 @@ _02175714: .word TimeAttackLeaderboardsMenu__Destructor
 _02175718: .word TimeAttackLeaderboardsMenu__State_2176478
 	arm_func_end TimeAttackLeaderboardsMenu__Create
 
-	arm_func_start TimeAttackLeaderboardsMenu__IsActive
-TimeAttackLeaderboardsMenu__IsActive: // 0x0217571C
+	arm_func_start TimeAttackLeaderboardsMenu__IsFinished
+TimeAttackLeaderboardsMenu__IsFinished: // 0x0217571C
 	ldr r0, [r0, #0]
 	cmp r0, #0
 	moveq r0, #1
 	movne r0, #0
 	bx lr
-	arm_func_end TimeAttackLeaderboardsMenu__IsActive
+	arm_func_end TimeAttackLeaderboardsMenu__IsFinished
 
-	arm_func_start TimeAttackLeaderboardsMenu__Func_2175730
-TimeAttackLeaderboardsMenu__Func_2175730: // 0x02175730
+	arm_func_start TimeAttackLeaderboardsMenu__GetLeaderboard
+TimeAttackLeaderboardsMenu__GetLeaderboard: // 0x02175730
 	ldrh r0, [r0, #4]
 	bx lr
-	arm_func_end TimeAttackLeaderboardsMenu__Func_2175730
+	arm_func_end TimeAttackLeaderboardsMenu__GetLeaderboard
 
 	arm_func_start TimeAttackLeaderboardsMenu__Init
 TimeAttackLeaderboardsMenu__Init: // 0x02175738
@@ -581,7 +581,7 @@ TimeAttackLeaderboardsMenu__Func_2175DE4: // 0x02175DE4
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
 	sub sp, sp, #0x20
 	mov r10, r0
-	bl TimeAttackMenu__Func_216C5E4
+	bl TimeAttackMenu__GetFontWindow
 	bl FontWindow__GetFont
 	str r0, [r10, #0x868]
 	mov r3, #0
@@ -820,14 +820,14 @@ TimeAttackLeaderboardsMenu__Func_217610C: // 0x0217610C
 	str r3, [sp, #0x14]
 	ldrh r2, [sp, #0x44]
 	str r6, [sp, #0x18]
-	bl Unknown2056570__Init
+	bl TileCanvas__Init
 	ldrh r1, [sp, #0x48]
 	mov r0, r10
-	bl Unknown2056570__Func_2056688
+	bl TileCanvas__WriteMappings
 	mov r0, r10
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	mov r0, r10
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add r0, r5, #0x20
 	mov r0, r0, lsl #0x10
 	mov r0, r0, lsr #0x10
@@ -847,14 +847,14 @@ TimeAttackLeaderboardsMenu__Func_217610C: // 0x0217610C
 	str r3, [sp, #0x14]
 	mov r0, r9
 	str r6, [sp, #0x18]
-	bl Unknown2056570__Init
+	bl TileCanvas__Init
 	ldrh r1, [sp, #0x48]
 	mov r0, r9
-	bl Unknown2056570__Func_2056688
+	bl TileCanvas__WriteMappings
 	mov r0, r9
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	mov r0, r9
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add r0, r6, r4
 	add sp, sp, #0x1c
 	ldmia sp!, {r3, r4, r5, r6, r7, r8, r9, r10, pc}
@@ -871,7 +871,7 @@ TimeAttackLeaderboardsMenu__Func_2176228: // 0x02176228
 	bl TimeAttackLeaderboardsMenu__Func_2176258
 	mov r0, r4
 	bl TimeAttackLeaderboardsMenu__Func_2176254
-	bl TimeAttackMenu__Func_216C688
+	bl TimeAttackMenu__RestoreDisplay
 	ldmia sp!, {r4, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2176228
 
@@ -932,9 +932,9 @@ TimeAttackLeaderboardsMenu__Func_21762D4: // 0x021762D4
 	mov r5, #0
 _021762F0:
 	mov r0, r6
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	mov r0, r7
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, r5, lsl #2
 	ldr r0, [r0, #0xd38]
 	bl _FreeHEAP_USER
@@ -953,9 +953,9 @@ _021762F0:
 	mov r7, #0
 _02176340:
 	mov r0, r5
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	mov r0, r6
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, r7, lsl #2
 	ldr r0, [r0, #0xd18]
 	bl _FreeHEAP_USER
@@ -969,40 +969,40 @@ _02176340:
 	blt _02176340
 	add r0, r4, #0x1bc
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, #0x18c
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	ldr r0, [r4, #0xd08]
 	bl _FreeHEAP_USER
 	ldr r0, [r4, #0xd04]
 	bl _FreeHEAP_USER
 	add r0, r4, #0x15c
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, #0x12c
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	ldr r0, [r4, #0xd00]
 	bl _FreeHEAP_USER
 	ldr r0, [r4, #0xcfc]
 	bl _FreeHEAP_USER
 	add r0, r4, #0xfc
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, #0xcc
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	ldr r0, [r4, #0xcf8]
 	bl _FreeHEAP_USER
 	ldr r0, [r4, #0xcf4]
 	bl _FreeHEAP_USER
 	add r0, r4, #0x9c
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r0, r4, #0x6c
 	add r0, r0, #0x800
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	ldr r0, [r4, #0xcf0]
 	bl _FreeHEAP_USER
 	ldr r0, [r4, #0xcec]
@@ -1233,11 +1233,11 @@ _02176704:
 	mov r0, r9
 	mov r1, #0
 	bl TimeAttackLeaderboardsMenu__Func_2178270
-	bl TimeAttackMenu__Func_216C670
+	bl TimeAttackMenu__GetConfirmDialog
 	mov r5, r0
-	bl TimeAttackMenu__Func_216C5E4
+	bl TimeAttackMenu__GetFontWindow
 	mov r4, r0
-	bl TimeAttackMenu__Func_216C5FC
+	bl TimeAttackMenu__GetMessages
 	mov r2, #0
 	str r2, [sp]
 	stmib sp, {r2, r4}
@@ -1250,7 +1250,7 @@ _02176704:
 	mov r2, #1
 	mov r3, #8
 	str r1, [sp, #0x18]
-	bl SaveSpriteButton__Func_20651D4
+	bl ConfirmDialog__Open
 	mov r0, #0
 	str r0, [r9, #4]
 	ldr r0, _021767E8 // =TimeAttackLeaderboardsMenu__State_21767EC
@@ -1291,17 +1291,17 @@ _021767E8: .word TimeAttackLeaderboardsMenu__State_21767EC
 TimeAttackLeaderboardsMenu__State_21767EC: // 0x021767EC
 	stmdb sp!, {r4, lr}
 	mov r4, r0
-	bl TimeAttackMenu__Func_216C670
-	bl SaveSpriteButton__RunState2
+	bl TimeAttackMenu__GetConfirmDialog
+	bl ConfirmDialog__Process
 	mov r0, r4
 	mov r1, #0x1000
 	bl TimeAttackLeaderboardsMenu__Draw
-	bl TimeAttackMenu__Func_216C670
-	bl SaveSpriteButton__CheckInvalidState2
+	bl TimeAttackMenu__GetConfirmDialog
+	bl ConfirmDialog__IsClosed
 	cmp r0, #0
 	ldmeqia sp!, {r4, pc}
-	bl TimeAttackMenu__Func_216C670
-	bl SaveSpriteButton__Func_2065498
+	bl TimeAttackMenu__GetConfirmDialog
+	bl ConfirmDialog__GetSelection
 	cmp r0, #0
 	bne _02176884
 	ldrh r1, [r4, #0x6e]
@@ -1352,7 +1352,7 @@ TimeAttackLeaderboardsMenu__State_21768A4: // 0x021768A4
 	mov r0, #0
 	mov r2, #4
 	str ip, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	b _021768F4
 _021768D8:
 	ldr r0, _02176958 // =0x00000333
@@ -1361,7 +1361,7 @@ _021768D8:
 	mov r1, #0x1000
 	mov r2, #0x14
 	str ip, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 _021768F4:
 	mov r0, r0, lsl #0x10
 	mov r1, r0, asr #0x10
@@ -1650,7 +1650,7 @@ _02176CEC:
 	ldr r0, [sp, #0x10]
 	ldr r9, [sp, #0x14]
 	str r0, [sp, #8]
-	ldr r3, _02177080 // =ovl03_0217E2A8
+	ldr r3, _02177080 // =TimeAttackRecordsMenu__stageNameAnims
 	mov r0, r10
 	add r1, r10, #0x140
 	add r2, r10, #0x1a4
@@ -1661,7 +1661,7 @@ _02176CEC:
 	mov r1, #0x1c
 	str r1, [sp, #4]
 	ldr r0, [sp, #0x10]
-	ldr r3, _02177084 // =ovl03_0217E2D8
+	ldr r3, _02177084 // =TimeAttackRecordsMenu__stagePictureAnims
 	str r0, [sp, #8]
 	mov r0, r10
 	add r1, r10, #0x78
@@ -1673,7 +1673,7 @@ _02176CEC:
 	mov r1, #0x30
 	str r1, [sp, #4]
 	ldr r0, [sp, #0x10]
-	ldr r3, _02177088 // =ovl03_0217E308
+	ldr r3, _02177088 // =TimeAttackRecordsMenu__stageActAnims
 	str r0, [sp, #8]
 	mov r0, r10
 	add r1, r10, #0x2d0
@@ -1887,9 +1887,9 @@ _02177070: .word 0x0000FFFF
 _02177074: .word 0x000001FF
 _02177078: .word renderCoreGFXControlB
 _0217707C: .word renderCoreGFXControlA
-_02177080: .word ovl03_0217E2A8
-_02177084: .word ovl03_0217E2D8
-_02177088: .word ovl03_0217E308
+_02177080: .word TimeAttackRecordsMenu__stageNameAnims
+_02177084: .word TimeAttackRecordsMenu__stagePictureAnims
+_02177088: .word TimeAttackRecordsMenu__stageActAnims
 	arm_func_end TimeAttackLeaderboardsMenu__Draw
 
 	arm_func_start TimeAttackLeaderboardsMenu__Func_217708C
@@ -2026,10 +2026,10 @@ TimeAttackLeaderboardsMenu__Func_2177214: // 0x02177214
 	str r4, [sp, #0x1c]
 	mov r5, r2
 	mov r10, r3
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	mov r0, r4
 	add r0, r6, r0
-	bl Unknown2056570__Func_2056834
+	bl TileCanvas__GetPixels
 	mov r8, r0
 	cmp r5, #0
 	bne _02177280
@@ -2076,14 +2076,14 @@ _021772CC:
 	mov r0, r7
 	mov r2, r4
 	mov r3, r8
-	bl FontFile__Func_2052B7C
+	bl FontFile__DrawCharacter
 	add r9, r9, #1
 	cmp r9, r10
 	blt _021772CC
 _0217730C:
 	ldr r0, [sp, #0x1c]
 	add r0, r6, r0
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x30
 	ldmia sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177214
@@ -2096,9 +2096,9 @@ TimeAttackLeaderboardsMenu__Func_2177320: // 0x02177320
 	add r0, r0, #0x6c
 	add r5, r0, #0x800
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177320
 
@@ -2120,9 +2120,9 @@ TimeAttackLeaderboardsMenu__Func_2177348: // 0x02177348
 	add r6, r1, #0x800
 	mov r7, r0
 	add r0, r6, r5
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r6, r5
-	bl Unknown2056570__Func_2056834
+	bl TileCanvas__GetPixels
 	ldr r1, _021774D8 // =0x0000FFFF
 	mov r8, r0
 	cmp r4, r1
@@ -2196,7 +2196,7 @@ _02177468:
 	add r0, r7, #4
 	mov r1, #0xd
 	mov r3, #0
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 	add r0, r9, #8
 	mov r0, r0, lsl #0x10
 	add r10, r10, #1
@@ -2204,7 +2204,7 @@ _02177468:
 	cmp r10, #7
 	blt _02177468
 	add r0, r6, r5
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x30
 	ldmia sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, pc}
 	.align 2, 0
@@ -2220,9 +2220,9 @@ TimeAttackLeaderboardsMenu__Func_21774E0: // 0x021774E0
 	add r0, r0, #0xcc
 	add r5, r0, #0x800
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_21774E0
 
@@ -2247,9 +2247,9 @@ TimeAttackLeaderboardsMenu__Func_2177508: // 0x02177508
 	add r6, r1, #0x800
 	mov r7, r0
 	add r0, r6, r5
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r6, r5
-	bl Unknown2056570__Func_2056834
+	bl TileCanvas__GetPixels
 	mov r8, r0
 	cmp r4, #0
 	beq _0217763C
@@ -2349,7 +2349,7 @@ _02177688:
 	add r0, r7, #4
 	mov r1, #0xd
 	mov r3, #0
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 _021776DC:
 	add r0, r9, #8
 	mov r0, r0, lsl #0x10
@@ -2358,7 +2358,7 @@ _021776DC:
 	cmp r10, #7
 	blt _02177688
 	add r0, r6, r5
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x2c
 	ldmia sp!, {r4, r5, r6, r7, r8, r9, r10, r11, pc}
 	.align 2, 0
@@ -2383,9 +2383,9 @@ TimeAttackLeaderboardsMenu__Func_2177730: // 0x02177730
 	add r0, r0, #0x12c
 	add r5, r0, #0x800
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177730
 
@@ -2408,9 +2408,9 @@ TimeAttackLeaderboardsMenu__Func_2177758: // 0x02177758
 	add r5, r1, #0x800
 	mov r6, r0
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056834
+	bl TileCanvas__GetPixels
 	subs r1, r9, #0
 	mov r7, r0
 	sbcs r1, r8, #0
@@ -2668,7 +2668,7 @@ _02177B50:
 	add r9, r9, #1
 	blt _02177B34
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x38
 	ldmia sp!, {r4, r5, r6, r7, r8, r9, r10, pc}
 	.align 2, 0
@@ -2696,7 +2696,7 @@ TimeAttackLeaderboardsMenu__Func_2177B88: // 0x02177B88
 	mov r2, r1, lsr #0x10
 	mov r1, #0xd
 	str r3, [sp, #0x18]
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 	add sp, sp, #0x1c
 	ldmia sp!, {pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177B88
@@ -2709,9 +2709,9 @@ TimeAttackLeaderboardsMenu__Func_2177BD8: // 0x02177BD8
 	add r0, r0, #0x18c
 	add r5, r0, #0x800
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177BD8
 
@@ -2742,9 +2742,9 @@ _02177C38:
 	str r0, [sp, #0x1c]
 _02177C58:
 	ldr r0, [sp, #0x1c]
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	ldr r0, [sp, #0x1c]
-	bl Unknown2056570__Func_2056834
+	bl TileCanvas__GetPixels
 	mov r9, r0
 	mov r0, #0x30
 	bl GetFontCharacterFromUTF
@@ -2827,7 +2827,7 @@ _02177D74:
 	mov r0, r7
 	mov r2, r4
 	mov r3, r9
-	bl FontFile__Func_2052B7C
+	bl FontFile__DrawCharacter
 	add r8, r8, #1
 	cmp r8, #7
 	blt _02177D74
@@ -2883,13 +2883,13 @@ _02177E44:
 	mov r0, r7
 	mov r2, r4
 	mov r3, r9
-	bl FontFile__Func_2052B7C
+	bl FontFile__DrawCharacter
 	add r10, r10, #1
 	cmp r10, r8
 	blt _02177E44
 _02177E84:
 	ldr r0, [sp, #0x1c]
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x38
 	ldmia sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, pc}
 	.align 2, 0
@@ -2909,9 +2909,9 @@ TimeAttackLeaderboardsMenu__Func_2177E9C: // 0x02177E9C
 	mla r5, r1, r0, r4
 	mul r4, r2, r3
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 _02177ED4:
 	add r0, r0, #0x30c
@@ -2922,9 +2922,9 @@ _02177ED4:
 	mla r5, r1, r0, r4
 	mul r4, r3, r2
 	add r0, r5, r4
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r0, r5, r4
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	ldmia sp!, {r3, r4, r5, pc}
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177E9C
 
@@ -2971,7 +2971,7 @@ _02177F88:
 	add r0, r5, #0x780
 	mov r1, #0
 	bl SetPaletteAnimationTarget
-	ldr r1, _02178048 // =ovl03_0217E278
+	ldr r1, _02178048 // =TimeAttackRecordsMenu__stagePaletteAnims
 	add r0, r5, #0x780
 	ldrb r1, [r1, r7]
 	bl SetPaletteAnimation
@@ -3013,7 +3013,7 @@ _02177F88:
 	add sp, sp, #0x20
 	ldmia sp!, {r3, r4, r5, r6, r7, pc}
 	.align 2, 0
-_02178048: .word ovl03_0217E278
+_02178048: .word TimeAttackRecordsMenu__stagePaletteAnims
 	arm_func_end TimeAttackLeaderboardsMenu__Func_2177F04
 
 	arm_func_start TimeAttackLeaderboardsMenu__Func_217804C
@@ -3258,12 +3258,12 @@ TimeAttackLeaderboardsMenu__Func_2178360: // 0x02178360
 	beq _0217837C
 	ldr r0, _0217838C // =TimeAttackLeaderboardsMenu__Func_21783A8
 	mov r1, #0
-	bl TimeAttackMenu__Func_216C610
+	bl TimeAttackMenu__SetBackButtonCallback
 	ldmia sp!, {r3, pc}
 _0217837C:
 	mov r0, #0
 	mov r1, r0
-	bl TimeAttackMenu__Func_216C610
+	bl TimeAttackMenu__SetBackButtonCallback
 	ldmia sp!, {r3, pc}
 	.align 2, 0
 _0217838C: .word TimeAttackLeaderboardsMenu__Func_21783A8
@@ -3272,7 +3272,7 @@ _0217838C: .word TimeAttackLeaderboardsMenu__Func_21783A8
 	arm_func_start TimeAttackLeaderboardsMenu__Func_2178390
 TimeAttackLeaderboardsMenu__Func_2178390: // 0x02178390
 	stmdb sp!, {r3, lr}
-	bl TimeAttackMenu__Func_216C640
+	bl TimeAttackMenu__GetBackButtonFlags
 	tst r0, #0x40000
 	movne r0, #1
 	moveq r0, #0
@@ -3798,58 +3798,6 @@ ovl03_0217E1D4: // 0x0217E1D4
 ovl03_0217E21C: // 0x0217E21C
     .word 0xA00605, 0x180800, 0x18000088, 0x880050, 0x180050, 0x60050, 0x14, 4, 0x6204000, 0x6204800
 	
-.public ovl03_0217E244
-ovl03_0217E244: // 0x0217E244
-    .byte 2, 0x15, 0
-	.byte 2, 0x15, 1
-	.byte 0, 4, 2
-	.byte 0, 4, 2
-	.byte 1, 0x10, 3
-	.byte 2, 0x1E, 4
-	.byte 2, 0x1E, 4
-	.byte 1, 0xF, 5
-	.byte 1, 0x11, 6
-	.byte 0, 1, 7
-	.byte 0, 2, 8
-	.byte 0, 0x1F, 0
-	.byte 0, 0x20, 1
-	.byte 1, 0x12, 2
-	.byte 1, 0x14, 3
-	.byte 0, 0x25, 4
-	.byte 1, 0x16, 5
-	
-	// .align 4
-	.byte 0
-
-.public ovl03_0217E278
-ovl03_0217E278: // 0x0217E278
-    .byte 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5
-	.byte 5, 6, 6, 6, 8, 9, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
-	.byte 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0
-
-.public ovl03_0217E2A8
-ovl03_0217E2A8: // 0x0217E2A8
-    .byte 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8
-	.byte 8, 9, 9, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10, 0x11
-	.byte 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A
-	.byte 0x1B, 0x1B, 0x1B, 0x1B, 0x1B, 0x1C, 0x1D, 0x1E, 0
-	.byte 0
-	
-.public ovl03_0217E2D8
-ovl03_0217E2D8: // 0x0217E2D8
-    .byte 0x14, 0x14, 0x14, 0x15, 0x15, 0x15, 0x16, 0x16, 0x16
-	.byte 0x17, 0x17, 0x17, 0x18, 0x18, 0x18, 0x19, 0x19, 0x19
-	.byte 0x1A, 0x1A, 0x1A, 0x1B, 0x2F, 0x37, 0x38, 0x39, 0x3A
-	.byte 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43
-	.byte 0x44, 0x45, 0x46, 0x46, 0x46, 0x46, 0x46, 0x47, 0x48
-	.byte 0x49, 0
-	.byte 0
-
-.public ovl03_0217E308
-ovl03_0217E308: // 0x0217E308
-    .byte 0x1E, 0x21, 0x24, 0x1E, 0x21, 0x24, 0x1E, 0x21, 0x24
-	.byte 0x1E, 0x21, 0x24, 0x1E, 0x21, 0x24, 0x1E, 0x21, 0x24
-	.byte 0x1E, 0x21, 0x24, 0x24, 0x24, 0x33, 0x33, 0x33, 0x33
-	.byte 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33
-	.byte 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33
-	.byte 0x33, 0, 0, 0x68, 0, 0x48, 0, 0x94, 0, 0x94, 0
+.public ovl03_0217E338
+ovl03_0217E338: // 0x0217E338
+    .byte 0x68, 0, 0x48, 0, 0x94, 0, 0x94, 0

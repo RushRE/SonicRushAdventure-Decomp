@@ -125,6 +125,114 @@ static const char aS_0[]  = "%s";
 */
 #endif
 
+#ifdef NON_MATCHING
+const char *WH__sStateNames[10] = {
+    "WH_SYSSTATE_STOP",
+    "WH_SYSSTATE_IDLE",
+    "WH_SYSSTATE_SCANNING",
+    "WH_SYSSTATE_BUSY",
+    "WH_SYSSTATE_CONNECTED",
+    "WH_SYSSTATE_DATASHARING",
+    "WH_SYSSTATE_KEYSHARING",
+    "WH_SYSSTATE_MEASURECHANNEL",
+    "WH_SYSSTATE_CONNECT_FAIL",
+    "WH_SYSSTATE_ERROR",
+};
+const char *WH__errnames[23] = {
+    "WM_ERRCODE_SUCCESS",
+    "WM_ERRCODE_FAILED",
+    "WM_ERRCODE_OPERATING",
+    "WM_ERRCODE_ILLEGAL_STATE",
+    "WM_ERRCODE_WM_DISABLE",
+    "WM_ERRCODE_NO_DATASET",
+    "WM_ERRCODE_INVALID_PARAM",
+    "WM_ERRCODE_NO_CHILD",
+    "WM_ERRCODE_FIFO_ERROR",
+    "WM_ERRCODE_TIMEOUT",
+    "WM_ERRCODE_SEND_QUEUE_FULL",
+    "WM_ERRCODE_NO_ENTRY",
+    "WM_ERRCODE_OVER_MAX_ENTRY",
+    "WM_ERRCODE_INVALID_POLLBITMAP",
+    "WM_ERRCODE_NO_DATA",
+    "WM_ERRCODE_SEND_FAILED",
+    "WM_ERRCODE_DCF_TEST",
+    "WM_ERRCODE_WL_INVALID_PARAM",
+    "WM_ERRCODE_WL_LENGTH_ERR",
+    "WM_ERRCODE_FLASH_ERROR",
+    "WH_ERRCODE_DISCONNECTED",
+    "WH_ERRCODE_PARENT_NOT_FOUND",
+    "WH_ERRCODE_NO_RADIO",
+};
+const char *WH__statenames[27] = {
+    "WM_STATECODE_PARENT_START",
+    "N/A",
+    "WM_STATECODE_BEACON_SENT",
+    "WM_STATECODE_SCAN_START",
+    "WM_STATECODE_PARENT_NOT_FOUND",
+    "WM_STATECODE_PARENT_FOUND",
+    "WM_STATECODE_CONNECT_START",
+    "WM_STATECODE_CONNECTED",
+    "WM_STATECODE_BEACON_LOST",
+    "WM_STATECODE_DISCONNECTED",
+    "WM_STATECODE_MP_START",
+    "WM_STATECODE_MPEND_IND",
+    "WM_STATECODE_MP_IND",
+    "WM_STATECODE_MPACK_IND",
+    "WM_STATECODE_DCF_START",
+    "WM_STATECODE_DCF_IND",
+    "WM_STATECODE_BEACON_RECV",
+    "WM_STATECODE_DISASSOCIATE",
+    "WM_STATECODE_REASSOCIATE",
+    "WM_STATECODE_AUTHENTICATE",
+    "WM_STATECODE_PORT_SEND",
+    "WM_STATECODE_PORT_RECV",
+    "WM_STATECODE_FIFO_ERROR",
+    "WM_STATECODE_INFORMATION",
+    "WM_STATECODE_UNKNOWN",
+    "WM_STATECODE_PORT_INIT",
+    "WM_STATECODE_DISCONNECTED_FROM_MYSELF",
+};
+
+const char aNA[] = "N/A";
+const char aNA_0[] = "N/A";
+const char aS[] = "%s -> ";
+const char aS_0[] = "%s\n";
+
+const char aWhCallbackforw[] = "WH_CallbackForWFS : WFS_Start\n";
+const char aStartparentNew[] = "StartParent - new child (aid 0x%x) connected\n";
+const char aStartparentChi[] = "StartParent - child (aid 0x%x) disconnected\n";
+const char aStartparentChi_0[] = "StartParent - child (aid 0x%x) disconnected from myself\n";
+const char aUnknownIndicat[] = "unknown indicate, state = %d\n";
+const char aWhStateinstart[] = "WH_StateInStartParentKeyShare failed\n";
+const char aWhStateinendpa[] = "WH_StateInEndParentMP failed\n";
+const char aWhStateinendpa_0[] = "WH_StateInEndParent failed\n";
+const char aRecvBufferSize[] = "recv buffer size = %d\n";
+const char aSendBufferSize[] = "send buffer size = %d\n";
+const char aWfsInitchildCa[] = "WFS_InitChild call\n";
+const char aWhStateoutstar[] = "WH_StateOutStartScan : MAC=%02x%02x%02x%02x%02x%02x ";
+const char aPictochatParen[] = "pictochat parent find\n";
+const char aNotMyParentGgi[] = "not my parent ggid \n";
+const char aNotReceiveEntr[] = "not recieve entry\n";
+const char aParentFind[] = "parent find\n";
+const char aWhStateoutends[] = "WH_StateOutEndScan : startchild failed\n";
+const char aWhStateoutsetc[] = "WH_StateOutSetChildWEPKey : startchild failed\n";
+const char aWhStateinstart_0[] = "WH_StateInStartChild : already connected?\n";
+const char aConnectToParen[] = "Connect to Parent\n";
+const char aWhStateinstart_1[] = "WH_StateInStartChildMP failed\n";
+const char aDisconnectedFr[] = "Disconnected from Parent\n";
+const char aUnknownStateDS[] = "unknown state %d, %s\n";
+const char aWhStateinstart_2[] = "WH_StateInStartChildKeyShare failed\n";
+const char aWhStateoutstar_0[] = "WH_StateOutStartChildMP : WM_StartDataSharing OK\n";
+const char aWhStateinsetmp[] = "WH_StateInSetMPData failed - %s\n";
+const char aChannelDBratio[] = "channel %d bratio = 0x%x\n";
+const char aDecidedChannel[] = "decided channel = %d\n";
+const char aWfsInitparentC[] = "WFS_InitParent call\n";
+const char aUnknownConnect[] = "unknown connect mode %d\n";
+const char aWmNotInitializ[] = "WM not Initialized\n";
+const char aWhStepdatashar[] = "WH_StepDataSharing - Warning No DataSet\n";
+const char aAlreadyWhSysst[] = "already WH_SYSSTATE_IDLE\n";
+const char aWhFinalizeStat[] = "WH_Finalize, state = %d\n";
+#else
 NOT_DECOMPILED const char *WH__sStateNames[10];
 NOT_DECOMPILED const char *WH__errnames[23];
 NOT_DECOMPILED const char *WH__statenames[27];
@@ -168,6 +276,7 @@ NOT_DECOMPILED const char aWmNotInitializ[];
 NOT_DECOMPILED const char aWhStepdatashar[];
 NOT_DECOMPILED const char aAlreadyWhSysst[];
 NOT_DECOMPILED const char aWhFinalizeStat[];
+#endif
 
 // --------------------
 // FUNCTIONS DECLS

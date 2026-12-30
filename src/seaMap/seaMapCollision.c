@@ -82,50 +82,48 @@ NONMATCH_FUNC BOOL SeaMapCollision__HandleCollisions(u16 outX, u16 outY, u16 inX
     void *mapCol = SeaMapManager__GetWork()->assets.mapCollision;
     UNUSED(mapCol);
 
-    s16 distX = outX - inX;
-    s16 distY = outY - inY;
+    s16 moveX = outX - inX;
+    s16 moveY = outY - inY;
+    u16 distX = MATH_ABS(moveX);
+    u16 distY = MATH_ABS(moveY);
 
     *x = inX;
     *y = inY;
 
-    u16 distX2 = MATH_ABS(distX);
-    u16 distY2 = MATH_ABS(distY);
-
-    s32 stepOther;
-    s32 start;
+    // Walks the line one pixel at a time along its longer axis, 'remainder' says when to step along the other one.
     s32 step;
-    u16 unknown;
+    s32 stepOther;
+    u16 start;
+    u16 end;
     u16 i;
+    u16 remainder = 0;
 
-    if (distX2 > distY2)
+    if (distX > distY)
     {
-        if (inX < outX)
-            stepOther = 1;
-        else
-            stepOther = -1;
+        stepOther = inY < outY ? 1 : -1;
 
-        if (inY < outY)
+        if (inX < outX)
         {
-            start = inY;
+            start = inX;
+            end   = outX;
             step  = 1;
         }
         else
         {
-            start = outY;
-            outY  = inY;
+            start = outX;
+            end   = inX;
             step  = -1;
         }
 
-        unknown = 0;
-        for (i = start + 1; i <= outY; i++)
+        for (i = start + 1; i <= end; i++)
         {
-            inY += step;
-            unknown += distX2;
+            inX += step;
+            remainder += distY;
 
-            if (unknown <= distY2)
+            if (remainder >= distX)
             {
-                unknown -= distY2;
-                inX += stepOther;
+                remainder -= distX;
+                inY += stepOther;
             }
 
             if (SeaMapCollision__Collide(inX, inY, checkMapPixel))
@@ -137,33 +135,30 @@ NONMATCH_FUNC BOOL SeaMapCollision__HandleCollisions(u16 outX, u16 outY, u16 inX
     }
     else
     {
-        if (inY < outY)
-            stepOther = 1;
-        else
-            stepOther = -1;
+        stepOther = inX < outX ? 1 : -1;
 
-        if (inX < outX)
+        if (inY < outY)
         {
-            start = inX;
+            start = inY;
+            end   = outY;
             step  = 1;
         }
         else
         {
-            start = outX;
-            outX  = inX;
+            start = outY;
+            end   = inY;
             step  = -1;
         }
 
-        unknown = 0;
-        for (i = start + 1; i <= outX; i++)
+        for (i = start + 1; i <= end; i++)
         {
             inY += step;
-            unknown += distY2;
+            remainder += distX;
 
-            if (distX2 >= unknown)
+            if (remainder >= distY)
             {
-                unknown -= distX2;
-                inY += stepOther;
+                remainder -= distY;
+                inX += stepOther;
             }
 
             if (SeaMapCollision__Collide(inX, inY, checkMapPixel))

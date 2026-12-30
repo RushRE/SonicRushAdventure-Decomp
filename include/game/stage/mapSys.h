@@ -52,15 +52,15 @@ enum MapSysCameraControlFlags_
     MAPSYS_CAMERACTRL_FLAG_40                       = 0x40,
     MAPSYS_CAMERACTRL_FLAG_80                       = 0x80,
     MAPSYS_CAMERACTRL_FLAG_DISABLE_CAM_LOOK         = 0x100,
-    MAPSYS_CAMERACTRL_FLAG_200                      = 0x200,
+    MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED          = 0x200,
     MAPSYS_CAMERACTRL_FLAG_400                      = 0x400,
     MAPSYS_CAMERACTRL_FLAG_800                      = 0x800,
     MAPSYS_CAMERACTRL_FLAG_1000                     = 0x1000,
     MAPSYS_CAMERACTRL_FLAG_2000                     = 0x2000,
     MAPSYS_CAMERACTRL_FLAG_4000                     = 0x4000,
     MAPSYS_CAMERACTRL_FLAG_8000                     = 0x8000,
-    MAPSYS_CAMERACTRL_FLAG_10000                    = 0x10000,
-    MAPSYS_CAMERACTRL_FLAG_20000                    = 0x20000,
+    MAPSYS_CAMERACTRL_FLAG_LOOKING                  = 0x10000,
+    MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING           = 0x20000,
     MAPSYS_CAMERACTRL_FLAG_40000                    = 0x40000,
     MAPSYS_CAMERACTRL_FLAG_80000                    = 0x80000,
 };
@@ -68,38 +68,38 @@ typedef u32 MapSysCameraControlFlags;
 
 enum MapSysCameraFlags_
 {
-    MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED        = 0x1,
-    MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED        = 0x2,
-    MAPSYS_CAMERA_FLAG_4        = 0x4,
-    MAPSYS_CAMERA_FLAG_8        = 0x8,
-    MAPSYS_CAMERA_FLAG_10       = 0x10,
-    MAPSYS_CAMERA_FLAG_20       = 0x20,
-    MAPSYS_CAMERA_FLAG_40       = 0x40,
-    MAPSYS_CAMERA_FLAG_80       = 0x80,
-    MAPSYS_CAMERA_FLAG_100      = 0x100,
-    MAPSYS_CAMERA_FLAG_200      = 0x200,
-    MAPSYS_CAMERA_FLAG_400      = 0x400,
-    MAPSYS_CAMERA_FLAG_800      = 0x800,
-    MAPSYS_CAMERA_FLAG_1000     = 0x1000,
-    MAPSYS_CAMERA_FLAG_2000     = 0x2000,
-    MAPSYS_CAMERA_FLAG_4000     = 0x4000,
-    MAPSYS_CAMERA_FLAG_8000     = 0x8000,
-    MAPSYS_CAMERA_FLAG_10000    = 0x10000,
-    MAPSYS_CAMERA_FLAG_20000    = 0x20000,
-    MAPSYS_CAMERA_FLAG_40000    = 0x40000,
-    MAPSYS_CAMERA_FLAG_80000    = 0x80000,
-    MAPSYS_CAMERA_FLAG_100000   = 0x100000,
-    MAPSYS_CAMERA_FLAG_200000   = 0x200000,
-    MAPSYS_CAMERA_FLAG_400000   = 0x400000,
-    MAPSYS_CAMERA_FLAG_800000   = 0x800000,
-    MAPSYS_CAMERA_FLAG_1000000  = 0x1000000,
-    MAPSYS_CAMERA_FLAG_2000000  = 0x2000000,
-    MAPSYS_CAMERA_FLAG_4000000  = 0x4000000,
-    MAPSYS_CAMERA_FLAG_8000000  = 0x8000000,
-    MAPSYS_CAMERA_FLAG_10000000 = 0x10000000,
-    MAPSYS_CAMERA_FLAG_20000000 = 0x20000000,
-    MAPSYS_CAMERA_FLAG_40000000 = 0x40000000,
-    MAPSYS_CAMERA_FLAG_80000000 = 0x80000000,
+    MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED           = 0x1,
+    MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED           = 0x2,
+    MAPSYS_CAMERA_FLAG_4                          = 0x4,
+    MAPSYS_CAMERA_FLAG_8                          = 0x8,
+    MAPSYS_CAMERA_FLAG_10                         = 0x10,
+    MAPSYS_CAMERA_FLAG_20                         = 0x20,
+    MAPSYS_CAMERA_FLAG_40                         = 0x40,
+    MAPSYS_CAMERA_FLAG_80                         = 0x80,
+    MAPSYS_CAMERA_FLAG_100                        = 0x100,
+    MAPSYS_CAMERA_FLAG_200                        = 0x200,
+    MAPSYS_CAMERA_FLAG_400                        = 0x400,
+    MAPSYS_CAMERA_FLAG_800                        = 0x800,
+    MAPSYS_CAMERA_FLAG_1000                       = 0x1000,
+    MAPSYS_CAMERA_FLAG_2000                       = 0x2000,
+    MAPSYS_CAMERA_FLAG_4000                       = 0x4000,
+    MAPSYS_CAMERA_FLAG_8000                       = 0x8000,
+    MAPSYS_CAMERA_FLAG_FOLLOW_X                   = 0x10000,
+    MAPSYS_CAMERA_FLAG_FOLLOW_Y                   = 0x20000,
+    MAPSYS_CAMERA_FLAG_40000                      = 0x40000,
+    MAPSYS_CAMERA_FLAG_80000                      = 0x80000,
+    MAPSYS_CAMERA_FLAG_MAX_SPEED_X                = 0x100000,
+    MAPSYS_CAMERA_FLAG_MAX_SPEED_Y                = 0x200000,
+    MAPSYS_CAMERA_FLAG_MAX_SPEED_X_REACHED_TARGET = 0x400000,
+    MAPSYS_CAMERA_FLAG_MAX_SPEED_Y_REACHED_TARGET = 0x800000,
+    MAPSYS_CAMERA_FLAG_1000000                    = 0x1000000,
+    MAPSYS_CAMERA_FLAG_2000000                    = 0x2000000,
+    MAPSYS_CAMERA_FLAG_4000000                    = 0x4000000,
+    MAPSYS_CAMERA_FLAG_8000000                    = 0x8000000,
+    MAPSYS_CAMERA_FLAG_NO_LAYOUT                  = 0x10000000,
+    MAPSYS_CAMERA_FLAG_20000000                   = 0x20000000,
+    MAPSYS_CAMERA_FLAG_40000000                   = 0x40000000,
+    MAPSYS_CAMERA_FLAG_80000000                   = 0x80000000,
 };
 typedef u32 MapSysCameraFlags;
 
@@ -874,7 +874,9 @@ typedef struct MapSysCamera_
     Vec2Fx32 prev_disp_pos;
     Vec2Fx32 velocity;
     Vec2Fx16 offset;
-    Vec2Fx16 disp_offset;
+    u8 maxSpeedX; // pixels a frame, with MAPSYS_CAMERA_FLAG_MAX_SPEED_X
+    u8 maxSpeedY;
+    u16 field_22;
     Vec2Fx32 scale;
     u16 angle;
     void *screenMappings[2];
@@ -903,8 +905,8 @@ typedef struct MapSysCameraControl_
     MapSysCameraControlFlags flags;
     MapSysCameraControlFlags prevFlags;
     s32 field_8;
-    s32 field_C;
-    s32 field_10;
+    fx32 otherCameraX; // from the first camera to the second one, with two screens
+    fx32 otherCameraY;
     fx32 screenSwapOverride;
     u32 bossArenaRadius;
     u32 bossArenaLeft;
@@ -949,7 +951,7 @@ typedef struct MapSys_
     MapSysFlags flags;
     s16 field_4;
     s16 timer;
-    s32 field_8;
+    fx32 lookSpeed;
     void (*stateCamLook)(struct MapSys_ *work);
 } MapSys;
 
@@ -977,7 +979,7 @@ void MapSys__DrawLayout(void);
 BOOL MapSys__GetDispSelect(void);
 MapSysCamera *MapSys__GetCameraA(void);
 MapSysCamera *MapSys__GetCameraB(void);
-void MapSys__Func_2008F28(s32 id);
+BOOL MapSys__SwapScreens(BOOL camBOnTop);
 void MapSys__GetPosition(MapSysCamera *camera, fx32 *x, fx32 *y);
 void MapSys__Func_20090D0(MapSysCamera *camera, fx32 offsetX, fx32 offsetY, fx16 *x, fx16 *y);
 void MapSys__SetTargetOffsetA(fx32 x, fx32 y);
@@ -1016,24 +1018,24 @@ void MapSys__Destructor(Task *task);
 void MapSys__Main_Zone(void);
 void MapSys__Main_Boss(void);
 void MapSys__HandleCamera(MapSys *work);
-void MapSys__Func_2009E3C(MapSys *work, s32 id);
-void MapSys__Func_2009E80(MapSys *work, s32 id);
-void MapSys__Func_200A460(MapSys *work, s32 id);
+void MapSys__HandleX(MapSys *work, s32 id);
+void MapSys__HandleYTwoScreens(MapSys *work, s32 id);
+void MapSys__HandleY(MapSys *work, s32 id);
 void MapSys__HandleCamBoundsX(MapSys *work, s32 id);
-void MapSys__Func_200A580(MapSys *work, s32 id);
+void MapSys__HandleCamBoundsY(MapSys *work, s32 id);
 void MapSys__HandleHBounds(MapSys *work, s32 id);
 void MapSys__HandleVBounds(MapSys *work, s32 id);
-void MapSys__Func_200A780(MapSys *work, s32 id);
-void MapSys__Func_200A7E8(MapSys *work, s32 id);
+void MapSys__HandleMaxSpeedX(MapSys *work, s32 id);
+void MapSys__HandleMaxSpeedY(MapSys *work, s32 id);
 void MapSys__FollowTargetX(MapSys *work, s32 id);
 void MapSys__FollowTargetY(MapSys *work, s32 id);
-void MapSys__Func_200A8D8(MapSys *work, s32 id);
-void MapSys__Func_200A910(MapSys *work, s32 id);
-BOOL MapSys__Func_200A948(MapSys *work);
-BOOL MapSys__Func_200AA18(MapSys *work);
-BOOL MapSys__Func_200AA84(MapSys *work, s32 id);
-void MapSys__Func_200AAF8(MapSys *work);
-void MapSys__Func_200AC64(MapSys *work, s32 id);
+void MapSys__FollowOtherCameraX(MapSys *work, s32 id);
+void MapSys__FollowOtherCameraY(MapSys *work, s32 id);
+BOOL MapSys__CheckLookScreenSwap(MapSys *work);
+BOOL MapSys__CheckLookReturnedTwoScreens(MapSys *work);
+BOOL MapSys__CheckLookReturned(MapSys *work, s32 id);
+BOOL MapSys__HandleLookBoundsTwoScreens(MapSys *work);
+BOOL MapSys__HandleLookBounds(MapSys *work, s32 id);
 void MapSys__HandleCamLook(MapSys *work);
 void MapSys__HandleCameraLookUpDown(MapSys *work);
 void MapSys__CamLook_HandlePlayerLookUpDown(MapSys *work);

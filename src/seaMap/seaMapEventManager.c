@@ -871,8 +871,10 @@ NONMATCH_FUNC BOOL SeaMapEventManager_CheckVisible(Vec2Fx16 *objPos, const s8 *v
     fx16 mapRight  = mapLeft + FX32_TO_WHOLE(zoomScale * HW_LCD_WIDTH);
     fx16 mapBottom = mapTop + HW_LCD_HEIGHT + FX32_TO_WHOLE(zoomScale * HW_LCD_HEIGHT);
 
-    fx16 boundSizeX = FX32_TO_WHOLE(viewBounds[0] * SeaMapManager__GetZoomInScale());
-    fx16 boundSizeY = FX32_TO_WHOLE(viewBounds[1] * SeaMapManager__GetZoomInScale());
+    zoomScale       = SeaMapManager__GetZoomInScale();
+    fx16 boundSizeX = FX32_TO_WHOLE(viewBounds[0] * zoomScale);
+    zoomScale       = SeaMapManager__GetZoomInScale();
+    fx16 boundSizeY = FX32_TO_WHOLE(viewBounds[1] * zoomScale);
 
     if (objPos->x >= (fx16)(mapLeft - boundSizeX) && objPos->x < (fx16)(mapRight + boundSizeX) && objPos->y >= (fx16)(mapTop - boundSizeY)
         && objPos->y < (fx16)(mapBottom + boundSizeY))

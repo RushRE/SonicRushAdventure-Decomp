@@ -120,6 +120,7 @@ _02063C9C:
 #endif
 }
 
+// Writes a race time, counted in frames at 30 a second, as packed decimal digits 0xHHMMSScc (cc in hundredths).
 NONMATCH_FUNC void GetSailUnknownValue(s32 *value, s32 timer)
 {
     // https://decomp.me/scratch/3PO4L -> 67.56%
@@ -155,8 +156,9 @@ NONMATCH_FUNC void GetSailUnknownValue(s32 *value, s32 timer)
 
     while (v17 >= start)
     {
-        s32 v0 = 15 << v17;
-        s32 v1 = 15 << (v18 - v17);
+        // the two nibbles that change places; unsigned, so that the top one comes down without its sign
+        u32 v0 = 15 << v17;
+        u32 v1 = 15 << (v18 - v17);
 
         *value = *value & ~(v0 | v1) | ((*value & v0) >> v17 << (v18 - v17)) | ((*value & v1) >> (v18 - v17) << v17);
         // *value &= ~(v0 | v1);

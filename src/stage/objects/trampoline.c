@@ -233,10 +233,102 @@ void Trampoline_Destructor(Task *task)
     GameObject__Destructor(task);
 }
 
+// Moves the cloth of the trampoline: while the player stands on it the middle two nodes follow his feet and the others
+// hang towards them; after he jumps off it bounces up and down, less each time, until it is still.
 NONMATCH_FUNC void Trampoline_State_Active(Trampoline *work)
 {
 #ifdef NON_MATCHING
+    s32 i;
 
+    Player *player = NULL;
+    if (work->gameWork.parent != NULL)
+    {
+        if (((Player *)work->gameWork.parent)->gimmickObj == &work->gameWork)
+        {
+            player = (Player *)work->gameWork.parent;
+        }
+        else
+        {
+            work->gameWork.parent                                       = NULL;
+            work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].parent = &work->gameWork.objWork;
+            work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].flag &= ~OBS_RECT_WORK_FLAG_NO_HIT_CHECKS;
+            work->gameWork.flags |= GAMEOBJECT_FLAG_USER_1;
+
+            work->field_5D0 = work->position.y - work->nodePositionList[5].start.y - work->playerBouncePos;
+            work->field_5D4 = work->field_5D0 + (work->targetPos.y >> 1);
+            work->field_5DC = 0;
+            work->field_5D8 = -(work->field_5D0 >> 3);
+        }
+    }
+
+    if (player != NULL)
+    {
+        VecFx32 position = player->objWork.position;
+        position.y += FLOAT_TO_FX32(13.0);
+
+        work->nodePositionList[5].start.x = position.x - work->position.x - FLOAT_TO_FX32(4.0);
+        work->nodePositionList[5].start.y = -(position.y - work->position.y);
+        work->nodePositionList[5].end.x   = work->nodePositionList[5].start.x;
+        work->nodePositionList[5].end.y   = work->nodePositionList[5].start.y - FLOAT_TO_FX32(8.0);
+
+        work->nodePositionList[6].start.x = position.x - work->position.x + FLOAT_TO_FX32(4.0);
+        work->nodePositionList[6].start.y = -(position.y - work->position.y);
+        work->nodePositionList[6].end.x   = work->nodePositionList[6].start.x;
+        work->nodePositionList[6].end.y   = work->nodePositionList[6].start.y - FLOAT_TO_FX32(8.0);
+
+        fx32 leftX  = work->nodePositionList[5].start.x - work->nodePositionList[0].start.x;
+        fx32 leftY  = work->nodePositionList[5].start.y - work->nodePositionList[0].start.y;
+        fx32 rightX = work->nodePositionList[6].start.x - work->nodePositionList[11].start.x;
+        fx32 rightY = work->nodePositionList[6].start.y - work->nodePositionList[11].start.y;
+
+        for (i = 1; i < 5; i++)
+        {
+            work->nodePositionList[i].start.x = work->nodePositionList[i - 1].start.x + (leftX >> i);
+            work->nodePositionList[i].start.y = work->nodePositionList[i - 1].start.y + (leftY >> i);
+            work->nodePositionList[i].end.x   = work->nodePositionList[i].start.x;
+            work->nodePositionList[i].end.y   = work->nodePositionList[i].start.y - FLOAT_TO_FX32(8.0);
+
+            work->nodePositionList[11 - i].start.x = work->nodePositionList[12 - i].start.x + (rightX >> i);
+            work->nodePositionList[11 - i].start.y = work->nodePositionList[12 - i].start.y + (rightY >> i);
+            work->nodePositionList[11 - i].end.x   = work->nodePositionList[11 - i].start.x;
+            work->nodePositionList[11 - i].end.y   = work->nodePositionList[11 - i].start.y - FLOAT_TO_FX32(8.0);
+        }
+    }
+    else if ((work->gameWork.flags & GAMEOBJECT_FLAG_USER_1) != 0)
+    {
+        BOOL bouncing = TRUE;
+
+        work->field_5DC += work->field_5D8;
+        work->field_5D4 += work->field_5DC;
+
+        if (work->field_5D8 < 0)
+        {
+            if (work->field_5D4 <= work->targetPos.y >> 1)
+            {
+                work->field_5D8 = -work->field_5D8 >> 1;
+                if (MATH_ABS(work->field_5D8) <= FLOAT_TO_FX32(0.5))
+                {
+                    bouncing = FALSE;
+                    work->gameWork.flags &= ~GAMEOBJECT_FLAG_USER_1;
+                }
+                else
+                {
+                    work->field_5DC = 0;
+                    work->field_5D0 >>= 1;
+                }
+            }
+        }
+        else if (work->field_5D4 >= work->field_5D0 + (work->targetPos.y >> 1))
+        {
+            work->field_5D8 = -work->field_5D8;
+            work->field_5DC = 0;
+        }
+
+        if (bouncing)
+            Trampoline_CalculateNodeDeform(work);
+        else
+            Trampoline_InitNodeList(work);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, lr}
@@ -450,6 +542,7 @@ void Trampoline_InitNodeList(Trampoline *work)
     }
 }
 
+// Hangs the nodes of each half towards the middle of the cloth, pushed down by field_5D4, in steps that halve.
 NONMATCH_FUNC void Trampoline_CalculateNodeDeform(Trampoline *work)
 {
     // https://decomp.me/scratch/WcK74 -> 91.12%
@@ -462,7 +555,7 @@ NONMATCH_FUNC void Trampoline_CalculateNodeDeform(Trampoline *work)
     s32 offsetX  = work->targetPos.x >> 2;
     s32 offsetY2 = v2 >> 1;
 
-    s32 nextOffsetX  = offsetX - (work->targetPos.x >> 1);
+    s32 nextOffsetX  = (work->targetPos.x >> 1) - offsetX;
     s32 offsetY1     = v3 >> 1;
     s32 nextOffsetY2 = v2 - (v2 >> 1);
     s32 nextOffsetY1 = v3 - (v3 >> 1);
@@ -631,6 +724,7 @@ void Trampoline_Draw(void)
     }
 }
 
+// The player falls on the trampoline: if his way crossed the cloth he lands on it.
 NONMATCH_FUNC void Trampoline_OnDefend(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
@@ -669,7 +763,7 @@ NONMATCH_FUNC void Trampoline_OnDefend(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect
             fx32 distanceX = trampoline->position.x - playerX;
 
             fx32 targetPos   = MultiplyFX(distanceX, targetX) - MultiplyFX(distanceY, targetY);
-            fx32 distancePos = MultiplyFX(distanceX, playerMoveY) - MultiplyFX(distanceY, playerMoveX);
+            fx32 distancePos = MultiplyFX(distanceY, playerMoveX) - MultiplyFX(distanceX, playerMoveY);
 
             if (magnitude < 0)
             {

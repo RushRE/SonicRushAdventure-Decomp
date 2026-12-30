@@ -87,10 +87,11 @@
 // TEMP
 // --------------------
 
-extern void *gEffectButtonPromptStateTable[];
-NOT_DECOMPILED u16 EffectButtonPrompt_animIDs[];
-
 #ifdef NON_MATCHING
+// The two button prompts, the d-pad and the jump button: each one's animation and what it does
+static u16 EffectButtonPrompt_animIDs[2] = { 1, 0 };
+static void (*gEffectButtonPromptStateTable[2])(EffectButtonPrompt *work) = { EffectButtonPrompt__State_DPadUp, EffectButtonPrompt__State_JumpButton };
+
 #define aActAcGmkAirEfB "/act/ac_gmk_air_ef.bac"
 #define aAcItmRingBac_0 "/ac_itm_ring.bac"
 #define aAcFixKeyLittle "/ac_fix_key_little.bac"
@@ -99,6 +100,9 @@ NOT_DECOMPILED u16 EffectButtonPrompt_animIDs[];
 #define aBpaGmkMedal "/bpa/gmk_medal"
 #define _02119324 ".bpa"
 #else
+extern void *gEffectButtonPromptStateTable[];
+NOT_DECOMPILED u16 EffectButtonPrompt_animIDs[];
+
 NOT_DECOMPILED const char aActAcGmkAirEfB[];
 NOT_DECOMPILED const char aActAcGmkMedal[];
 NOT_DECOMPILED const char aAcItmRingBac_0[];
@@ -1250,9 +1254,6 @@ NONMATCH_FUNC EffectButtonPrompt *EffectButtonPrompt__Create(StageTask *parent, 
 {
     // will match when EffectButtonPrompt_animIDs & gEffectButtonPromptStateTable are decompiled
 #ifdef NON_MATCHING
-    static u8 animIDs[2]                               = { 1, 0 };
-    static void (*states[2])(EffectButtonPrompt *work) = { EffectButtonPrompt__State_DPadUp, EffectButtonPrompt__State_JumpButton };
-
     EffectButtonPrompt *work = CreateEffect(EffectButtonPrompt, parent);
 
     if (work == NULL)

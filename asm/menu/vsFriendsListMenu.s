@@ -323,10 +323,10 @@ _021716F0:
 	mov r1, #1
 	mov r2, r5
 	mov r3, r4
-	bl Unknown2056570__Init
+	bl TileCanvas__Init
 	mov r0, r9
 	mov r1, #0
-	bl Unknown2056570__Func_2056688
+	bl TileCanvas__WriteMappings
 	add r7, r7, #1
 	cmp r7, #5
 	add r8, r8, #3
@@ -418,7 +418,7 @@ VSFriendListMenu__Func_2171828: // 0x02171828
 	mov r4, #0
 _02171838:
 	mov r0, r5
-	bl Unknown2056570__Func_2056670
+	bl TileCanvas__Release
 	add r4, r4, #1
 	cmp r4, #5
 	add r5, r5, #0x30
@@ -684,13 +684,13 @@ VSFriendListMenu__Main_2171BE8: // 0x02171BE8
 	mov r4, r0
 	ldr r0, [r4, #0x34]
 	mov r5, #0
-	bl SaveSpriteButton__RunState
+	bl ConfirmButtons__Process
 	ldr r0, [r4, #0x34]
-	bl SaveSpriteButton__CheckInvalidState
+	bl ConfirmButtons__IsClosed
 	cmp r0, #0
 	ldr r0, [r4, #0x34]
 	beq _02171C5C
-	bl SaveSpriteButton__Func_2064660
+	bl ConfirmButtons__GetSelection
 	cmp r0, #0
 	bne _02171C54
 	ldrh r0, [r4, #8]
@@ -710,7 +710,7 @@ _02171C54:
 	mov r5, #1
 	b _02171C70
 _02171C5C:
-	bl SaveSpriteButton__Func_2064660
+	bl ConfirmButtons__GetSelection
 	cmp r0, #4
 	beq _02171C70
 	ldr r0, _02171C9C // =0x0000FFFF
@@ -756,7 +756,7 @@ _02171CD0:
 	mov r1, r5
 	mov r2, r4
 	str r7, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r0, r0, lsl #0x10
 	mov r1, r9, lsl #0x10
 	mov r3, r0, asr #0x10
@@ -842,7 +842,7 @@ _02171E14:
 	mov r1, r6
 	mov r2, r5
 	str r7, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r2, r0, lsl #0x10
 	mov r1, r10, lsl #0x10
 	mov r3, r2, asr #0x10
@@ -870,7 +870,7 @@ _02171E4C:
 	ldr r0, [r9, #0x34]
 	mov r2, #1
 	mov r3, #7
-	bl SaveSpriteButton__Func_2064588
+	bl ConfirmButtons__Open
 	mov r1, #0
 	ldr r0, _02171ED8 // =VSFriendListMenu__Main_2171BE8
 	str r1, [r9, #4]
@@ -1022,7 +1022,7 @@ VSFriendListMenu__Func_2172008: // 0x02172008
 	ldr r0, [r10, #0x50]
 	mov r2, r1
 	add r3, r7, r8
-	bl FontFile__Func_20530D8
+	bl FontFile__PrintUnicodeOnCanvas
 	mov r0, r4
 	add r1, sp, #0x24
 	add r2, sp, #0x22
@@ -1149,7 +1149,7 @@ _02172220:
 	ldrh r1, [r4, r0]
 	ldr r0, [r10, #0x50]
 	add r3, r7, r8
-	bl FontFile__Func_2052DD0
+	bl FontFile__DrawCharacterOnCanvas
 	add r9, r9, #1
 	cmp r9, #0xa
 	blt _02172220
@@ -1181,7 +1181,7 @@ _021722A4:
 	mov r5, #0
 _021722BC:
 	mov r0, r6
-	bl Unknown2056570__Func_205683C
+	bl TileCanvas__Clear
 	add r5, r5, #1
 	cmp r5, #5
 	add r6, r6, #0x30
@@ -1239,7 +1239,7 @@ _02172324:
 	mov r6, #0
 _0217239C:
 	mov r0, r5
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add r6, r6, #1
 	cmp r6, #5
 	add r5, r5, #0x30

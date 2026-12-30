@@ -4,7 +4,7 @@
 #include <game/system/task.h>
 #include <game/graphics/sprite.h>
 #include <game/graphics/swapBuffer3D.h>
-#include <game/util/unknown204BE48.h>
+#include <game/util/tweenTask.h>
 
 // --------------------
 // STRUCTS

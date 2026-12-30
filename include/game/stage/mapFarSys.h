@@ -18,7 +18,7 @@ void MapFarSys__ReleaseBG(void);
 void MapFarSys__ProcessBG(void);
 void MapFarSys__SetScrollSpeed(s32 id, fx32 x1, fx32 x2);
 void MapFarSys__AdvanceScrollSpeed(s32 id, fx32 move);
-void MapFarSys__Func_200B524(s32 a1, s32 a2, s32 a3, s8 id);
+void MapFarSys__SetScrollID(s32 a1, s32 a2, s32 a3, s8 id);
 void MapFarSys__LoadBackgroundGraphics(void *bgFile);
 void MapFarSys__InitBackgroundLayer(void);
 void MapFarSys__Build_Z1(void);

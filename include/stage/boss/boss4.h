@@ -2,6 +2,11 @@
 #define RUSH_BOSS4_H
 
 #include <stage/gameObject.h>
+#include <stage/player/player.h>
+#include <game/input/padInput.h>
+#include <game/graphics/paletteAnimation.h>
+#include <game/object/objAction.h>
+#include <game/stage/bossHelpers.h>
 
 // --------------------
 // CONSTANTS
@@ -13,6 +18,11 @@
 
 typedef struct Boss4Stage_ Boss4Stage;
 typedef struct Boss4_ Boss4;
+typedef struct Boss4Core_ Boss4Core;
+typedef struct Boss4Ship_ Boss4Ship;
+typedef struct Boss4Pulley_ Boss4Pulley;
+typedef struct Boss4FireColumn_ Boss4FireColumn;
+typedef struct Boss4FireBall_ Boss4FireBall;
 
 // --------------------
 // ENUMS
@@ -22,18 +32,265 @@ typedef struct Boss4_ Boss4;
 // STRUCTS
 // --------------------
 
+// what each of the objects of the fight loads from the stage's archive
+typedef struct Boss4Assets_
+{
+    void *background;      // the stage's far background
+    void *archiveFiles[5]; // files 10, 11, 7, 8 and 9 of the stage's "exc" archive
+} Boss4Assets;
+
 struct Boss4Stage_
 {
     GameObjectTask gameWork;
 
-    // TODO: fill this out
+    Boss4Assets assets;
+    Boss4 *boss;
+    Boss4Core *core;
+    Boss4Ship *ship;
+    Boss4Pulley *pulleys[2];
+    void (*stageState)(Boss4Stage *work);
+    s16 health;
+    fx32 groundHeight;
+    BossLight lightConfig;
+    s16 fireBallCount;   // live fire balls: the first one sets up the model's textures
+    s16 fireColumnCount; // live fire columns: the same for theirs
+    OBS_ACTION3D_NN_WORK aniStage;
 };
+
+// what the pirate is doing
+enum Boss4Action_
+{
+    BOSS4_ACTION_APPEAR,
+    BOSS4_ACTION_IDLE,
+    BOSS4_ACTION_TURN,
+    BOSS4_ACTION_WALK,
+    BOSS4_ACTION_AIR,
+    BOSS4_ACTION_SLASH,
+    BOSS4_ACTION_KICK,
+    BOSS4_ACTION_FINISHER,
+    BOSS4_ACTION_FIREBALLS,
+    BOSS4_ACTION_FIRECOLUMN,
+    BOSS4_ACTION_BREAKAPART,
+    BOSS4_ACTION_REASSEMBLE,
+    BOSS4_ACTION_PIECES,
+    BOSS4_ACTION_LEAP,
+    BOSS4_ACTION_DAZE,
+    BOSS4_ACTION_RECOVER,
+    BOSS4_ACTION_TAUNT,
+    BOSS4_ACTION_DEFEATED,
+};
+
+// what its "player" is after; the attacks it picks are five of these
+enum Boss4AIState_
+{
+    BOSS4_AI_START,
+    BOSS4_AI_DECIDE,
+    BOSS4_AI_TURN,
+    BOSS4_AI_CHANGEDECK,
+    BOSS4_AI_APPROACH,
+    BOSS4_AI_SLASHCOMBO,
+    BOSS4_AI_FIREBALLS,
+    BOSS4_AI_FIRECOLUMN,
+    BOSS4_AI_LEAP,
+    BOSS4_AI_BREAKAPART,
+    BOSS4_AI_REASSEMBLE,
+    BOSS4_AI_TAUNT,
+    BOSS4_AI_WAIT,
+};
+
+// the animations of the pirate's model
+enum Boss4Anim_
+{
+    BOSS4_ANIM_IDLE,
+    BOSS4_ANIM_TAUNT_1,
+    BOSS4_ANIM_TAUNT_2,
+    BOSS4_ANIM_TAUNT_3,
+    BOSS4_ANIM_WALK_START,
+    BOSS4_ANIM_WALK,
+    BOSS4_ANIM_WALK_6,
+    BOSS4_ANIM_TURN,
+    BOSS4_ANIM_BREAKAPART,
+    BOSS4_ANIM_PIECES,
+    BOSS4_ANIM_REASSEMBLE,
+    BOSS4_ANIM_PIECES_SIDEWAYS,
+    BOSS4_ANIM_PIECES_UPWARDS,
+    BOSS4_ANIM_JUMP_CROUCH,
+    BOSS4_ANIM_JUMP_RISE,
+    BOSS4_ANIM_JUMP_APEX,
+    BOSS4_ANIM_JUMP_FALL,
+    BOSS4_ANIM_JUMP_LAND,
+    BOSS4_ANIM_SLASH_START,
+    BOSS4_ANIM_SLASH,
+    BOSS4_ANIM_SLASH_END,
+    BOSS4_ANIM_KICK_START,
+    BOSS4_ANIM_KICK,
+    BOSS4_ANIM_KICK_END,
+    BOSS4_ANIM_FINISHER_START,
+    BOSS4_ANIM_FINISHER,
+    BOSS4_ANIM_FINISHER_END,
+    BOSS4_ANIM_FIREBALLS_START,
+    BOSS4_ANIM_FIREBALLS_THROW,
+    BOSS4_ANIM_FIREBALLS_END,
+    BOSS4_ANIM_COLUMN_START,
+    BOSS4_ANIM_COLUMN_AIM,
+    BOSS4_ANIM_COLUMN_END,
+    BOSS4_ANIM_LEAP_CROUCH,
+    BOSS4_ANIM_LEAP_RISE,
+    BOSS4_ANIM_LEAP_DIVE,
+    BOSS4_ANIM_LEAP_FALL,
+    BOSS4_ANIM_LEAP_LAND,
+    BOSS4_ANIM_DAZE_START,
+    BOSS4_ANIM_DAZE,
+    BOSS4_ANIM_RECOVER,
+};
+
+// what the boss knows of the player when it picks what to press
+typedef struct Boss4AI_
+{
+    s32 bossArea;         // Boss4Stage__GetArenaQuarter of the boss
+    s32 playerArea;       // and of the player
+    BOOL playerJustHurt;
+    BOOL playerWasHurt;
+    s32 playerDistance;   // across the deck
+    s32 idleTimer;
+    s32 approachDistance;
+    s32 nearTimer;        // until an attack against a near player
+    s32 farTimer;         // and against a far one
+
+    // what the current AI state keeps
+    struct
+    {
+        s32 value;
+        s32 param;
+        VecFx32 target;
+        BOOL aimed;
+    } data;
+} Boss4AI;
+
+// the same, as the two plain attacks keep it
+typedef struct Boss4AIAttack_
+{
+    BOOL started;
+    u16 count;
+    u16 frame;
+} Boss4AIAttack;
 
 struct Boss4_
 {
     GameObjectTask gameWork;
 
-    // TODO: fill this out
+    Boss4Assets assets;
+    Boss4Stage *stage;
+    PadInputState input; // the boss "presses" buttons that its states read
+    s16 hitsToStagger; // hits the boss still takes before it is knocked back
+    FXMatrix43 mtxCore; // where the core sits, read back from the model
+    PaletteAnimator aniPalette[16];
+    u16 paletteFlashTimer;
+    u16 field_606;
+    OBS_ACTION3D_NN_WORK aniBody;
+    u32 animID;
+    NNSSndHandle *sndHandles[2];
+    u16 attackTimer;
+    u16 field_792;
+    Boss4AI ai;
+    u16 (*inputState)(Boss4 *work); // the buttons the boss presses this frame
+    u32 aiState;
+    u32 lastAttack;
+    u16 crossTimer; // frames before it goes after a player in another quarter
+    u16 turnTimer;  // before it turns round
+    BOOL sankDone;
+    void (*bossState)(Boss4 *work);
+    u32 action;
+};
+
+struct Boss4Core_
+{
+    GameObjectTask gameWork;
+
+    Boss4Assets assets;
+    Boss4Stage *stage;
+    union
+    {
+        // while the core is loose and is being chased
+        struct
+        {
+            s32 side;       // the place it heads to, 0 to 4
+            s32 chaseTimer; // frames left before it goes back to the ship
+            s32 solidTimer; // frames left before it can be hit again
+            u16 frame;
+        } chase;
+
+        // during the boss's death: the background's palette, to be darkened
+        GXRgb palette[256];
+    } data;
+    GXRgb fadedPalette[256];
+    u16 fadeCoefTimer;
+    u16 fadeLightTimer;
+    u16 field_784;
+    u16 fadeScreenTimer;
+    u16 deathTimer;
+    u16 field_78A;
+    void (*coreState)(Boss4Core *work);
+    u32 action;
+    u16 hitCount;
+    u16 moveAngle;
+    fx32 moveSpeed;
+    u16 homingTimer;
+    u16 field_79E;
+    NNSSndHandle *sndHandle;
+    PaletteAnimator aniPalette[1];
+    u16 paletteFlashTimer;
+    u16 field_7C6;
+    OBS_ACTION3D_NN_WORK aniCore;
+};
+
+struct Boss4Ship_
+{
+    GameObjectTask gameWork;
+
+    Boss4Assets assets;
+    Boss4Stage *stage;
+    StageTaskCollisionWork collisionWork[2]; // what the player can stand on
+    FXMatrix43 mtxMast;
+    void (*shipState)(Boss4Ship *work);
+    u16 tiltAmplitude; // the ship rocks: how far,
+    u16 tiltPhase;     // where in the rock it is
+    u16 tiltSpeed;     // and how fast
+    u16 field_482;
+    OBS_ACTION3D_NN_WORK aniShip;
+};
+
+struct Boss4Pulley_
+{
+    GameObjectTask gameWork;
+
+    Boss4Assets assets;
+    Boss4Stage *stage;
+    s32 side; // which of the two pulleys: 0 hangs on the left of the ship, else on the right
+    FXMatrix43 mtxCenter;
+    void (*pulleyState)(Boss4Pulley *work);
+    Player *rider; // the player swinging on it
+    u32 swingAngle; // 0x10000 is a full turn
+    OBS_ACTION3D_NN_WORK aniPulley;
+};
+
+struct Boss4FireColumn_
+{
+    GameObjectTask gameWork;
+
+    u32 field_364;
+    u32 columnState;
+    OBS_ACTION3D_NN_WORK aniColumn;
+};
+
+struct Boss4FireBall_
+{
+    GameObjectTask gameWork;
+
+    u32 field_364;
+    BOOL exploding;
+    u16 frameParity; // the collision with the ground is checked every other frame
+    OBS_ACTION3D_NN_WORK aniBall;
 };
 
 // --------------------
@@ -49,219 +306,5 @@ GameObjectTask *Boss4Pulley__Create(MapObject *mapObject, fx32 x, fx32 y, s32 ty
 GameObjectTask *Boss4FireColumn__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
 GameObjectTask *Boss4FireBall__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
 
-NOT_DECOMPILED void Boss4__Func_216C920(void);
-NOT_DECOMPILED void Boss4__Func_216C9B0(void);
-NOT_DECOMPILED void Boss4__Func_216C9EC(void);
-NOT_DECOMPILED void Boss4__Func_216CA0C(void);
-NOT_DECOMPILED void Boss4__Func_216CA68(void);
-NOT_DECOMPILED void Boss4__Func_216CAC4(void);
-NOT_DECOMPILED void Boss4__Func_216CB20(void);
-NOT_DECOMPILED void Boss4__Func_216CB7C(void);
-NOT_DECOMPILED void Boss4__Func_216CBCC(void);
-NOT_DECOMPILED void Boss4__Func_216CC20(void);
-NOT_DECOMPILED void Boss4__Func_216CCCC(void);
-NOT_DECOMPILED void Boss4__Func_216CD28(void);
-NOT_DECOMPILED void Boss4__Func_216CD84(void);
-NOT_DECOMPILED void Boss4__Func_216CDAC(void);
-NOT_DECOMPILED void Boss4__Func_216CDD8(void);
-NOT_DECOMPILED void Boss4__Func_216CE04(void);
-NOT_DECOMPILED void Boss4__Func_216CE28(void);
-NOT_DECOMPILED void Boss4__Func_216CE80(void);
-NOT_DECOMPILED void Boss4__Func_216CEE0(void);
-NOT_DECOMPILED void Boss4__Func_216CF28(void);
-NOT_DECOMPILED void Boss4__Func_216CF6C(void);
-NOT_DECOMPILED void Boss4__Func_216D000(void);
-NOT_DECOMPILED void Boss4__Func_216D02C(void);
-NOT_DECOMPILED void Boss4__Func_216D064(void);
-NOT_DECOMPILED void Boss4__Func_216D090(void);
-NOT_DECOMPILED void Boss4__Func_216D0C8(void);
-NOT_DECOMPILED void Boss4__Func_216D150(void);
-NOT_DECOMPILED void Boss4__Func_216D1F4(void);
-NOT_DECOMPILED void Boss4__Func_216D238(void);
-NOT_DECOMPILED void Boss4__Func_216D644(void);
-NOT_DECOMPILED void Boss4__Func_216D648(void);
-NOT_DECOMPILED void Boss4__Func_216D6B4(void);
-NOT_DECOMPILED void Boss4__Func_216D93C(void);
-NOT_DECOMPILED void Boss4__Func_216D97C(void);
-NOT_DECOMPILED void Boss4__Func_216D99C(void);
-NOT_DECOMPILED void Boss4__Func_216D9D4(void);
-NOT_DECOMPILED void Boss4__Func_216DB28(void);
-NOT_DECOMPILED void Boss4__Func_216DB68(void);
-NOT_DECOMPILED void Boss4__Func_216DB88(void);
-NOT_DECOMPILED void Boss4__Func_216DC60(void);
-NOT_DECOMPILED void Boss4__Func_216DDB4(void);
-NOT_DECOMPILED void Boss4__Func_216DDE0(void);
-NOT_DECOMPILED void Boss4__Func_216DEA4(void);
-NOT_DECOMPILED void Boss4__Func_216DEE8(void);
-NOT_DECOMPILED void Boss4__Func_216DF24(void);
-NOT_DECOMPILED void Boss4__Func_216DF48(void);
-NOT_DECOMPILED void Boss4__Func_216DFAC(void);
-NOT_DECOMPILED void Boss4__Func_216DFB0(void);
-NOT_DECOMPILED void Boss4__Func_216E06C(void);
-NOT_DECOMPILED void Boss4__Func_216E118(void);
-NOT_DECOMPILED void Boss4__Func_216E13C(void);
-NOT_DECOMPILED void Boss4__Func_216E170(void);
-NOT_DECOMPILED void ovl01_216E240(void);
-NOT_DECOMPILED void Boss4__Func_216E324(void);
-NOT_DECOMPILED void Boss4__Func_216E34C(void);
-NOT_DECOMPILED void Boss4__Func_216E378(void);
-NOT_DECOMPILED void Boss4__Func_216E388(void);
-NOT_DECOMPILED void Boss4__Func_216E394(void);
-NOT_DECOMPILED void Boss4__Func_216E3C4(void);
-NOT_DECOMPILED void Boss4__Func_216E408(void);
-NOT_DECOMPILED void Boss4__Func_216E498(void);
-NOT_DECOMPILED void Boss4__Func_216E4E0(void);
-NOT_DECOMPILED void Boss4__Func_216E51C(void);
-NOT_DECOMPILED void Boss4__Func_216E594(void);
-NOT_DECOMPILED void Boss4__Func_216E7F4(void);
-NOT_DECOMPILED void Boss4__Func_216E850(void);
-NOT_DECOMPILED void Boss4__Func_216E860(void);
-NOT_DECOMPILED void Boss4__Func_216E870(void);
-NOT_DECOMPILED void Boss4__Func_216E880(void);
-NOT_DECOMPILED void Boss4__Func_216E890(void);
-NOT_DECOMPILED void Boss4__Func_216E8EC(void);
-NOT_DECOMPILED void Boss4__Func_216E970(void);
-NOT_DECOMPILED void Boss4__Func_216EA08(void);
-NOT_DECOMPILED void Boss4__Func_216EA98(void);
-NOT_DECOMPILED void Boss4__Func_216EB0C(void);
-NOT_DECOMPILED void Boss4__Func_216EB2C(void);
-NOT_DECOMPILED void Boss4__Func_216EBC0(void);
-NOT_DECOMPILED void Boss4__Func_216EBD8(void);
-NOT_DECOMPILED void Boss4__Func_216EC08(void);
-NOT_DECOMPILED void Boss4__Func_216EE48(void);
-NOT_DECOMPILED void Boss4__Func_216EE98(void);
-NOT_DECOMPILED void Boss4__Func_216F06C(void);
-NOT_DECOMPILED void Boss4__Func_216F12C(void);
-NOT_DECOMPILED void Boss4__Func_216F410(void);
-NOT_DECOMPILED void Boss4__Func_216F558(void);
-NOT_DECOMPILED void Boss4__Func_216F578(void);
-NOT_DECOMPILED void Boss4__Func_216F590(void);
-NOT_DECOMPILED void Boss4__Func_216F5EC(void);
-NOT_DECOMPILED void Boss4__Func_216F720(void);
-NOT_DECOMPILED void Boss4__Func_216F7D4(void);
-NOT_DECOMPILED void Boss4__Func_216F864(void);
-NOT_DECOMPILED void Boss4__Func_216F9E4(void);
-NOT_DECOMPILED void Boss4__Func_216FAA0(void);
-NOT_DECOMPILED void Boss4__Func_216FB5C(void);
-NOT_DECOMPILED void Boss4__Func_216FB74(void);
-NOT_DECOMPILED void Boss4__Func_216FBA4(void);
-NOT_DECOMPILED void Boss4__Func_216FBE8(void);
-NOT_DECOMPILED void Boss4__Func_216FC24(void);
-NOT_DECOMPILED void Boss4__Func_216FC8C(void);
-NOT_DECOMPILED void Boss4__Func_216FD08(void);
-NOT_DECOMPILED void Boss4__Func_216FD80(void);
-NOT_DECOMPILED void Boss4__Func_216FEB0(void);
-NOT_DECOMPILED void Boss4__Func_216FF88(void);
-NOT_DECOMPILED void Boss4__Func_216FF98(void);
-NOT_DECOMPILED void Boss4__Func_216FFA8(void);
-NOT_DECOMPILED void Boss4__Func_216FFB8(void);
-NOT_DECOMPILED void Boss4__Func_2170000(void);
-NOT_DECOMPILED void Boss4__Func_2170048(void);
-NOT_DECOMPILED void Boss4__Func_2170090(void);
-NOT_DECOMPILED void Boss4__Func_21700D8(void);
-NOT_DECOMPILED void Boss4__Func_2170120(void);
-NOT_DECOMPILED void Boss4__Func_2170130(void);
-NOT_DECOMPILED void Boss4__Func_2170178(void);
-NOT_DECOMPILED void Boss4__Func_21701C0(void);
-NOT_DECOMPILED void Boss4__Func_21701CC(void);
-NOT_DECOMPILED void Boss4__Func_2170220(void);
-NOT_DECOMPILED void Boss4__Func_2170228(void);
-NOT_DECOMPILED void Boss4__Func_2170234(void);
-NOT_DECOMPILED void Boss4__Func_2170240(void);
-NOT_DECOMPILED void Boss4__Func_2170258(void);
-NOT_DECOMPILED void Boss4__Func_217027C(void);
-NOT_DECOMPILED void Boss4__Func_21702C4(void);
-NOT_DECOMPILED void Boss4__Func_2170300(void);
-NOT_DECOMPILED void Boss4__Func_217033C(void);
-NOT_DECOMPILED void Boss4__Func_2170370(void);
-NOT_DECOMPILED void Boss4__Func_21703A4(void);
-NOT_DECOMPILED void Boss4__Func_21704AC(void);
-NOT_DECOMPILED void Boss4__Func_21704D8(void);
-NOT_DECOMPILED void Boss4__Func_217051C(void);
-NOT_DECOMPILED void Boss4__Func_217055C(void);
-NOT_DECOMPILED void Boss4__Func_21705F0(void);
-NOT_DECOMPILED void Boss4__Func_2170668(void);
-NOT_DECOMPILED void Boss4__Func_2170680(void);
-NOT_DECOMPILED void Boss4__Func_217069C(void);
-NOT_DECOMPILED void Boss4__Func_217076C(void);
-NOT_DECOMPILED void Boss4__Func_217083C(void);
-NOT_DECOMPILED void Boss4__Func_2170888(void);
-NOT_DECOMPILED void Boss4__Func_21708D0(void);
-NOT_DECOMPILED void Boss4__Func_21708E8(void);
-NOT_DECOMPILED void Boss4__Func_2170968(void);
-NOT_DECOMPILED void Boss4__Func_21709A4(void);
-NOT_DECOMPILED void Boss4__Func_21709E8(void);
-NOT_DECOMPILED void Boss4__Func_2170A18(void);
-NOT_DECOMPILED void Boss4__Func_2170A60(void);
-NOT_DECOMPILED void Boss4__Func_2170AA8(void);
-NOT_DECOMPILED void Boss4__Func_2170AE8(void);
-NOT_DECOMPILED void Boss4__Func_2170B30(void);
-NOT_DECOMPILED void Boss4__Func_2170B68(void);
-NOT_DECOMPILED void Boss4__Func_2170BA4(void);
-NOT_DECOMPILED void Boss4__Func_2170BE0(void);
-NOT_DECOMPILED void Boss4__Func_2170BF8(void);
-NOT_DECOMPILED void Boss4__Func_2170C20(void);
-NOT_DECOMPILED void Boss4__Func_2170F30(void);
-NOT_DECOMPILED void Boss4__Func_2170FD4(void);
-NOT_DECOMPILED void Boss4__Func_217101C(void);
-NOT_DECOMPILED void Boss4__Func_217105C(void);
-NOT_DECOMPILED void Boss4__Func_21710FC(void);
-NOT_DECOMPILED void Boss4__Func_2171190(void);
-NOT_DECOMPILED void Boss4__Func_2171310(void);
-NOT_DECOMPILED void Boss4__Func_2171434(void);
-NOT_DECOMPILED void Boss4__Func_2171528(void);
-NOT_DECOMPILED void Boss4__Func_2171620(void);
-NOT_DECOMPILED void Boss4__Func_21717CC(void);
-NOT_DECOMPILED void Boss4__Func_2171858(void);
-NOT_DECOMPILED void Boss4__Func_2171874(void);
-NOT_DECOMPILED void Boss4__Func_217187C(void);
-NOT_DECOMPILED void Boss4__Func_21719BC(void);
-NOT_DECOMPILED void Boss4__Func_2171A84(void);
-NOT_DECOMPILED void Boss4__Func_2171B98(void);
-NOT_DECOMPILED void Boss4__Func_2171BCC(void);
-NOT_DECOMPILED void Boss4__Func_2171BFC(void);
-NOT_DECOMPILED void Boss4__Func_2171C70(void);
-NOT_DECOMPILED void Boss4__Func_2171CD0(void);
-NOT_DECOMPILED void Boss4__Func_2171D10(void);
-NOT_DECOMPILED void Boss4__Func_2171D44(void);
-NOT_DECOMPILED void Boss4__Func_2171D5C(void);
-NOT_DECOMPILED void Boss4__Func_2171E88(void);
-NOT_DECOMPILED void Boss4__Func_2171EB4(void);
-NOT_DECOMPILED void Boss4__Func_2171ECC(void);
-NOT_DECOMPILED void Boss4__Func_2171EE4(void);
-NOT_DECOMPILED void Boss4__Func_2171F10(void);
-NOT_DECOMPILED void Boss4__Func_2171F30(void);
-NOT_DECOMPILED void Boss4__Func_2171F48(void);
-NOT_DECOMPILED void Boss4__Func_2171F60(void);
-NOT_DECOMPILED void Boss4__Func_2171F84(void);
-NOT_DECOMPILED void Boss4__Func_2171FA4(void);
-NOT_DECOMPILED void Boss4__Func_2171FE8(void);
-NOT_DECOMPILED void Boss4__Func_2172034(void);
-NOT_DECOMPILED void Boss4__Func_2172080(void);
-NOT_DECOMPILED void Boss4__Func_2172098(void);
-NOT_DECOMPILED void Boss4__Func_21720E8(void);
-NOT_DECOMPILED void Boss4__Func_2172134(void);
-NOT_DECOMPILED void Boss4__Func_2172158(void);
-NOT_DECOMPILED void Boss4__Func_21721A0(void);
-NOT_DECOMPILED void Boss4__Func_21721B8(void);
-NOT_DECOMPILED void Boss4__Func_21722A4(void);
-NOT_DECOMPILED void Boss4__Func_2172358(void);
-NOT_DECOMPILED void Boss4__Func_2172468(void);
-NOT_DECOMPILED void Boss4__Func_21726AC(void);
-NOT_DECOMPILED void Boss4__Func_217291C(void);
-NOT_DECOMPILED void Boss4__Func_2172AB4(void);
-NOT_DECOMPILED void Boss4__Func_2172C4C(void);
-NOT_DECOMPILED void Boss4__Func_2172C54(void);
-NOT_DECOMPILED void Boss4__Func_2172D9C(void);
-NOT_DECOMPILED void Boss4__Func_2172DE0(void);
-NOT_DECOMPILED void Boss4__Func_2172F04(void);
-NOT_DECOMPILED void Boss4__Func_2172F94(void);
-NOT_DECOMPILED void Boss4__Func_2173044(void);
-NOT_DECOMPILED void Boss4__Func_2173174(void);
-NOT_DECOMPILED void Boss4__Func_2173330(void);
-NOT_DECOMPILED void Boss4__Func_21737C8(void);
-NOT_DECOMPILED void Boss4__Func_2173830(void);
-NOT_DECOMPILED void Boss4__Func_21738DC(void);
-NOT_DECOMPILED void Boss4__Func_21739C0(void);
 
 #endif // RUSH_BOSS4_H

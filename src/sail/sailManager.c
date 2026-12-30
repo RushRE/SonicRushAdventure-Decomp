@@ -320,7 +320,7 @@ SailManager *SailManager__Create(void)
     FontAnimator__Init(&work->fontAnimator2);
     FontAnimator__Init(&work->fontAnimator3);
     FontWindowMWControl__Init(&work->fontWindowMW);
-    FontUnknown2058D78__Func_2058D54(&work->fontUnknown);
+    FontSpriteCopy__Init(&work->fontSpriteCopy);
 
     return work;
 }
@@ -334,7 +334,7 @@ void SailManager__Destructor(Task *task)
     FontWindowAnimator__Release(&work->fontWindow2);
     FontWindowAnimator__Release(&work->fontWindow3);
     FontWindowAnimator__Release(&work->fontWindow4);
-    FontUnknown2058D78__Release(&work->fontUnknown, &work->fontAnimator1);
+    FontSpriteCopy__Release(&work->fontSpriteCopy, &work->fontAnimator1);
     FontAnimator__Release(&work->fontAnimator1);
     FontAnimator__Release(&work->fontAnimator2);
     FontAnimator__Release(&work->fontAnimator3);

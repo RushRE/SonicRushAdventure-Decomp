@@ -5,6 +5,7 @@
 #include <game/object/objectManager.h>
 #include <game/graphics/screenShake.h>
 #include <game/graphics/oamSystem.h>
+#include <game/audio/audioSystem.h>
 
 // --------------------
 // FUNCTIONS
@@ -84,10 +85,129 @@ BreakableWall *BreakableWall__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 
     return work;
 }
 
+// --------------------
+// CONSTANTS
+// --------------------
+
+// The map object's flags say what it takes to break the wall of MAPOBJECT_119.
+#define BREAKABLEWALL_BREAK_FLAGS     3
+#define BREAKABLEWALL_BREAK_RUN       0 // running into it, fast or close enough to its middle
+#define BREAKABLEWALL_BREAK_FAST      1 // fast
+#define BREAKABLEWALL_BREAK_SUPERBOOST 2 // while in super boost
+
+#define BREAKABLEWALL_NEAR_OFFSET FLOAT_TO_FX32(16.0)
+#define BREAKABLEWALL_NEAR_RANGE  FLOAT_TO_FX32(32.0)
+
+#define BREAKABLEWALL_HITSTOP FLOAT_TO_FX32(4.0)
+
+// Makes the wall fall apart: it stops being solid and its blocks fly off with the speed of what broke it.
+// MAPOBJECT_119 sends them all one way, the others send them in fans to both sides.
+RUSH_INLINE void BreakableWall__Break(BreakableWall *work, fx32 speed)
+{
+    s32 i;
+
+    ShakeScreen(SCREENSHAKE_MEDIUM_SHORT);
+    SetTaskState(&work->gameWork.objWork, BreakableWall__State_Broken);
+    SetTaskOutFunc(&work->gameWork.objWork, BreakableWall__Draw_Broken);
+    work->gameWork.objWork.flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    work->gameWork.collisionObject.work.parent = NULL;
+    work->gameWork.animator.ani.work.flags &= ~ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK;
+
+    speed >>= 1;
+    if (work->gameWork.mapObject->id == MAPOBJECT_119)
+    {
+        fx32 step = speed > 0 ? -FLOAT_TO_FX32(0.0625) : FLOAT_TO_FX32(0.0625);
+        for (i = 0; i < 16; i++)
+        {
+            work->blockVel[i].x = speed + i * step;
+            work->blockVel[i].y = -FLOAT_TO_FX32(5.0) + i * FLOAT_TO_FX32(0.5);
+        }
+    }
+    else
+    {
+        for (i = 0; i < 16; i += 4)
+        {
+            s32 group = i / 4;
+
+            work->blockVel[i + 0].x = -FLOAT_TO_FX32(1.0) - group * FLOAT_TO_FX32(0.25);
+            work->blockVel[i + 0].y = -FLOAT_TO_FX32(5.0) + group * FLOAT_TO_FX32(1.0);
+            work->blockVel[i + 1].x = -work->blockVel[i + 0].x;
+            work->blockVel[i + 1].y = -FLOAT_TO_FX32(5.0) + group * FLOAT_TO_FX32(1.0);
+            work->blockVel[i + 2].x = -FLOAT_TO_FX32(0.5) - group * FLOAT_TO_FX32(0.125);
+            work->blockVel[i + 2].y = -FLOAT_TO_FX32(6.0) + group * FLOAT_TO_FX32(1.0);
+            work->blockVel[i + 3].x = -work->blockVel[i + 2].x;
+            work->blockVel[i + 3].y = -FLOAT_TO_FX32(6.0) + group * FLOAT_TO_FX32(1.0);
+        }
+    }
+
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_COLLAPSE);
+}
+
+// MAPOBJECT_119: the player breaks it by coming into it the way its flags ask for (it rattles when he cannot, and it
+// is the kind that needs super boost); object 330 breaks it just by touching it.
 NONMATCH_FUNC void BreakableWall__OnDefend_2160518(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    StageTask *other    = (StageTask *)rect1->parent;
+    BreakableWall *work = (BreakableWall *)rect2->parent;
+    Player *player      = NULL;
+    StageTask *object   = NULL;
 
+    if (other != NULL)
+    {
+        if (other->objType == STAGE_OBJ_TYPE_PLAYER)
+            player = (Player *)other;
+        else if (other->objType == STAGE_OBJ_TYPE_OBJECT && ((GameObjectTask *)other)->mapObject->id == MAPOBJECT_330)
+            object = other;
+    }
+
+    if (player != NULL)
+    {
+        fx32 velocity = player->objWork.groundVel;
+        fx32 speed    = MATH_ABS(velocity);
+        u32 type2     = work->gameWork.mapObject->flags & BREAKABLEWALL_BREAK_FLAGS;
+        if (speed < MATH_ABS(player->objWork.velocity.x))
+        {
+            velocity = player->objWork.velocity.x;
+            speed    = MATH_ABS(velocity);
+        }
+
+        if ((type2 == BREAKABLEWALL_BREAK_RUN
+             && (speed > player->spdThresholdRun
+                 || MATH_ABS(work->gameWork.objWork.position.x + BREAKABLEWALL_NEAR_OFFSET - player->objWork.position.x) < BREAKABLEWALL_NEAR_RANGE))
+            || (type2 == BREAKABLEWALL_BREAK_FAST && speed > player->spdThresholdRun)
+            || (type2 == BREAKABLEWALL_BREAK_SUPERBOOST && (player->playerFlag & PLAYER_FLAG_SUPERBOOST) != 0))
+        {
+            BreakableWall__Break(work, velocity);
+            player->objWork.hitstopTimer = BREAKABLEWALL_HITSTOP;
+        }
+        else
+        {
+            ObjRect__FuncNoHit(rect1, rect2);
+            if (type2 != BREAKABLEWALL_BREAK_SUPERBOOST)
+                return;
+
+            if (player->objWork.touchObj == &work->gameWork.objWork)
+            {
+                if ((work->gameWork.flags & GAMEOBJECT_FLAG_USER_1) != 0)
+                    return;
+
+                PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_RESISTED);
+                work->gameWork.flags |= GAMEOBJECT_FLAG_USER_1;
+            }
+            else
+            {
+                work->gameWork.flags &= ~GAMEOBJECT_FLAG_USER_1;
+            }
+        }
+    }
+    else
+    {
+        if (object == NULL)
+            return;
+
+        BreakableWall__Break(work, object->velocity.x);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -350,10 +470,33 @@ _021608B0:
 #endif
 }
 
+// The lower box of the other walls: the player breaks it coming up into it.
 NONMATCH_FUNC void BreakableWall__OnDefend_21608E0(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    StageTask *other    = (StageTask *)rect1->parent;
+    BreakableWall *work = (BreakableWall *)rect2->parent;
+    Player *player      = NULL;
 
+    if (other != NULL && other->objType == STAGE_OBJ_TYPE_PLAYER)
+        player = (Player *)other;
+
+    if (player == NULL)
+        return;
+
+    if (player->objWork.move.y < 0)
+    {
+        fx32 velocity = player->objWork.groundVel;
+        if (MATH_ABS(velocity) < MATH_ABS(player->objWork.velocity.y))
+            velocity = player->objWork.velocity.y;
+
+        BreakableWall__Break(work, velocity);
+        player->objWork.hitstopTimer = BREAKABLEWALL_HITSTOP;
+    }
+    else
+    {
+        ObjRect__FuncNoHit(rect1, rect2);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -471,10 +614,33 @@ _02160A74:
 #endif
 }
 
+// The upper box of the other walls: the player breaks it coming down on it.
 NONMATCH_FUNC void BreakableWall__OnDefend_2160A88(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    StageTask *other    = (StageTask *)rect1->parent;
+    BreakableWall *work = (BreakableWall *)rect2->parent;
+    Player *player      = NULL;
 
+    if (other != NULL && other->objType == STAGE_OBJ_TYPE_PLAYER)
+        player = (Player *)other;
+
+    if (player == NULL)
+        return;
+
+    if (player->objWork.move.y > 0)
+    {
+        fx32 velocity = player->objWork.groundVel;
+        if (MATH_ABS(velocity) < MATH_ABS(player->objWork.velocity.y))
+            velocity = player->objWork.velocity.y;
+
+        BreakableWall__Break(work, velocity);
+        player->objWork.hitstopTimer = BREAKABLEWALL_HITSTOP;
+    }
+    else
+    {
+        ObjRect__FuncNoHit(rect1, rect2);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -623,6 +789,8 @@ void BreakableWall__State_Broken(BreakableWall *work)
     }
 }
 
+// Draws the broken wall: the sprite's parts, one for each block, moved to where their block has flown; a part that
+// is off the screen is parked below it.
 NONMATCH_FUNC void BreakableWall__Draw_Broken(void)
 {
     // https://decomp.me/scratch/mL4cp -> 39.67%
@@ -639,17 +807,19 @@ NONMATCH_FUNC void BreakableWall__Draw_Broken(void)
         s16 spriteX       = work->gameWork.animator.ani.position[e].x;
         s16 spriteY       = work->gameWork.animator.ani.position[e].y;
 
-        for (s32 i = 0; i < 16 && sprite != NULL; i++)
+        for (s32 i = 0; i < 16 && sprite != NULL; i++, pos++)
         {
-            s16 drawX = spriteX + FX32_FROM_WHOLE(pos->x) + 16 * (i % 2);
-            s16 drawY = spriteY + FX32_FROM_WHOLE(pos->y) + 8 * (i / 2);
+            s16 drawX = spriteX + FX32_TO_WHOLE(pos->x) + 16 * (i % 2);
+            s16 drawY = spriteY + FX32_TO_WHOLE(pos->y) + 8 * (i / 2);
+
+            vu16 *oam = &sprite->attr0; // attr0 and attr1 are read and written whole, as the original does
 
             s16 x;
             s16 y;
             if (drawX + 16 >= 0 && drawX < HW_LCD_WIDTH && drawY + 8 >= 0 && drawY < HW_LCD_HEIGHT)
             {
-                x = FX32_FROM_WHOLE(pos->x) + sprite->x;
-                y = FX32_FROM_WHOLE(pos->y) + sprite->y;
+                x = FX32_TO_WHOLE(pos->x) + (oam[1] & 0x1FF);
+                y = FX32_TO_WHOLE(pos->y) + (oam[0] & 0xFF);
             }
             else
             {
@@ -657,8 +827,8 @@ NONMATCH_FUNC void BreakableWall__Draw_Broken(void)
                 y = -64;
             }
 
-            sprite->x = x;
-            sprite->y = y;
+            oam[1] = (oam[1] & ~0x1FF) | (x & 0x1FF); // the X of the sprite, 9 bits
+            oam[0] = (oam[0] & ~0xFF) | (y & 0xFF);   // its Y, 8 bits
 
             sprite = OAMSystem__Func_207D624(e, sprite);
         }

@@ -3,7 +3,7 @@
 
 #include <game/system/task.h>
 #include <game/text/fontWindow.h>
-#include <game/util/saveSpriteButton.h>
+#include <game/util/confirmDialog.h>
 
 // --------------------
 // STRUCTS
@@ -11,7 +11,7 @@
 
 typedef struct AutoSavePopup_
 {
-    SaveSpriteButton spriteButton;
+    ConfirmDialog dialog;
     FontWindow fontWindow;
     void *fntAll;
     void *mpcDmta_lang;

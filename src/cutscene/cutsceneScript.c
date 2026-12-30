@@ -18,8 +18,8 @@
 #include <game/text/fontAnimator.h>
 #include <game/text/fontWindow.h>
 #include <game/game/gameState.h>
-#include <game/util/unknown204BE48.h>
-#include <game/graphics/backgroundUnknown.h>
+#include <game/util/tweenTask.h>
+#include <game/graphics/tilePixels.h>
 
 // --------------------
 // TEMP
@@ -3324,7 +3324,7 @@ s32 CutsceneBackgroundManager_LoadBackgroundResource(CutsceneSystemManager *work
         GetVRAMPixelConfig(useEngineB, bgID, &pixelMode, &screenBaseBlock);
 
         int baseBlock = 0x4000 * screenBaseBlock;
-        CutsceneUnknownBackground__Func_215A124(backgroundFile, VRAMSystem__VRAM_BG[useEngineB] + baseBlock, HW_LCD_WIDTH, HW_LCD_HEIGHT);
+        CutscenePicture__Draw(backgroundFile, VRAMSystem__VRAM_BG[useEngineB] + baseBlock, HW_LCD_WIDTH, HW_LCD_HEIGHT);
 
         RenderAffineControl *affineControl;
         RenderCoreGFXControl *gfxControl = VRAMSystem__GFXControl[useEngineB];
@@ -3898,7 +3898,7 @@ void ProcessCutsceneSpriteButtonManager(CutsceneSystemManager *work)
             s32 seed = GetScreenShakeOffsetY();
 
             shakeX      = FX32_TO_WHOLE(seed);
-            shakeY      = FX32_TO_WHOLE(MultiplyFX(ShakeScreen(SCREENSHAKE_GET_ACTIVE)->power, FX32_TO_WHOLE(Task__Unknown204BE48__Func_204C104(seed)) >> 7));
+            shakeY      = FX32_TO_WHOLE(MultiplyFX(ShakeScreen(SCREENSHAKE_GET_ACTIVE)->power, FX32_TO_WHOLE(HashSeed(seed)) >> 7));
             screenShook = TRUE;
         }
         else
@@ -3981,7 +3981,7 @@ void ProcessCutsceneBackgroundManager(CutsceneSystemManager *work)
             s32 seed = GetScreenShakeOffsetY();
 
             shakeX      = FX32_TO_WHOLE(seed);
-            shakeY      = FX32_TO_WHOLE(MultiplyFX(ShakeScreen(SCREENSHAKE_GET_ACTIVE)->power, FX32_TO_WHOLE(Task__Unknown204BE48__Func_204C104(seed)) >> 7));
+            shakeY      = FX32_TO_WHOLE(MultiplyFX(ShakeScreen(SCREENSHAKE_GET_ACTIVE)->power, FX32_TO_WHOLE(HashSeed(seed)) >> 7));
             screenShook = TRUE;
         }
         else
@@ -4365,14 +4365,15 @@ void CutsceneDisplay_ConfigureBackgroundText(BOOL useEngineB, u8 backgroundID, s
     }
 }
 
-NONMATCH_FUNC void CutsceneDisplay_ConfigureBackgroundExtended(BOOL useEngineB, s32 type, s32 backgroundID, s32 screenSize, s32 areaOver, s32 screenBase, s32 charBase)
+NONMATCH_FUNC void CutsceneDisplay_ConfigureBackgroundExtended(BOOL useEngineB, s32 backgroundID, s32 type, s32 screenSize, s32 areaOver, s32 screenBase, s32 charBase)
 {
     // https://decomp.me/scratch/hbB0N -> 92.26%
 #ifdef NON_MATCHING
     s32 bgMode;
-    s32 id = (type << 4) | backgroundID | (useEngineB << 8);
+    s32 id = (backgroundID << 4) | type | (useEngineB << 8);
 
-    bgMode = *((u32 *)VRAMSystem__DisplayControllers[useEngineB]) & REG_GX_DISPCNT_BGMODE_MASK;
+    bgMode = *((vu32 *)VRAMSystem__DisplayControllers[useEngineB]) & REG_GX_DISPCNT_BGMODE_MASK; // read and not used
+    UNUSED(bgMode);
 
     switch (id)
     {
@@ -4436,8 +4437,8 @@ NONMATCH_FUNC void CutsceneDisplay_ConfigureBackgroundExtended(BOOL useEngineB, 
     else
         affineControl = &gfxControl->affineBG3;
     MTX_Identity22(&affineControl->matrix);
-    affineControl->x = affineControl->y = 0;
     affineControl->centerX = affineControl->centerY = 0;
+    affineControl->x = affineControl->y = 0;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -5102,7 +5103,7 @@ NONMATCH_FUNC CutsceneScriptResult CutsceneScript_TextCommand_LoadWindow(Cutscen
     u8 paletteRow    = CutsceneScript_GetFunctionParamRegister(thread, CUTSCENESCRIPT_REGISTER_R11);
 
     CutsceneDisplay_ConfigureBackgroundText(useEngineB, bgID, GX_BG_SCRSIZE_TEXT_256x256, GX_BG_COLORMODE_16, screenBase, charBase);
-    BackgroundUnknown__Func_204CA00(useEngineB, bgID);
+    TilePixels__ClearBackground(useEngineB, bgID);
 
     RenderCoreGFXControl *gfxControl = VRAMSystem__GFXControl[useEngineB];
     gfxControl->bgPosition[bgID].x = gfxControl->bgPosition[bgID].y = 0;
@@ -5189,7 +5190,7 @@ NONMATCH_FUNC CutsceneScriptResult CutsceneScript_TextCommand_LoadWindow(Cutscen
 	bl CutsceneDisplay_ConfigureBackgroundText
 	mov r0, r4
 	mov r1, r5
-	bl BackgroundUnknown__Func_204CA00
+	bl TilePixels__ClearBackground
 	ldr r0, =VRAMSystem__GFXControl
 	mov r1, #0
 	ldr r2, [r0, r4, lsl #2]
@@ -5547,35 +5548,49 @@ void CutsceneSystem_Main_NextSysEvent(void)
     NextSysEvent();
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A124(void *background, void *vramPixels, s32 displayWidth, s32 displayHeight)
+#ifdef NON_MATCHING
+#define CUTSCENEPICTURE_BLOCK_SIDE 4 // samples in each direction of a block
+#define CUTSCENEPICTURE_BLOCK_SIZE 16
+#define CUTSCENEPICTURE_GROUP_SIDE 4 // blocks in each direction of a group
+
+// What each color difference adds to each color, the usual 1.402, 0.344, 0.714 and 1.772
+#define CUTSCENEPICTURE_CR_TO_R 0x166E
+#define CUTSCENEPICTURE_CB_TO_G 0x581
+#define CUTSCENEPICTURE_CR_TO_G 0xB6C
+#define CUTSCENEPICTURE_CB_TO_B 0x1C5A
+#endif
+
+// Decompresses a picture and draws it as a bitmap
+NONMATCH_FUNC void CutscenePicture__Draw(void *background, void *vramPixels, s32 displayWidth, s32 displayHeight)
 {
     // https://decomp.me/scratch/62CZl -> 79.90%
 #ifdef NON_MATCHING
-    CutsceneBackgroundUnknown bg;
+    CutscenePicture picture;
 
-    bg.fileData = (UnknownBackground *)background;
-    bg.width1   = bg.fileData->field_0 / bg.fileData->field_6;
-    bg.height1  = bg.fileData->field_2 / bg.fileData->field_6;
-    bg.width2   = bg.fileData->field_0 / bg.fileData->field_7;
-    bg.height2  = bg.fileData->field_2 / bg.fileData->field_7;
+    picture.header       = (CutscenePictureHeader *)background;
+    picture.lumaWidth    = picture.header->width / picture.header->lumaScale;
+    picture.lumaHeight   = picture.header->height / picture.header->lumaScale;
+    picture.chromaWidth  = picture.header->width / picture.header->chromaScale;
+    picture.chromaHeight = picture.header->height / picture.header->chromaScale;
 
-    bg.memory = HeapAllocHead(HEAP_USER, 4 * (bg.width1 * bg.height1 + 2 * bg.width2 * bg.height2));
-    s32 size1 = bg.width1 * bg.height1;
-    s32 size2 = bg.width2 * bg.height2;
+    s32 lumaCount   = picture.lumaWidth * picture.lumaHeight;
+    s32 chromaCount = picture.chromaWidth * picture.chromaHeight;
 
-    bg.dword8  = &bg.memory[size1];
-    bg.dwordC  = &bg.dword8[size2];
-    bg.dword10 = &bg.dwordC[size2];
-    bg.dword14 = &bg.dword10[size1];
-    bg.dword18 = &bg.dword14[size2];
+    // Two sets of the three planes, one after the other
+    picture.lumaWork = HeapAllocHead(HEAP_USER, 2 * sizeof(s16) * (lumaCount + 2 * chromaCount));
+    picture.cbWork   = &picture.lumaWork[lumaCount];
+    picture.crWork   = &picture.cbWork[chromaCount];
+    picture.luma     = &picture.crWork[chromaCount];
+    picture.cb       = &picture.luma[lumaCount];
+    picture.cr       = &picture.cb[chromaCount];
 
-    CutsceneUnknownBackground__Func_215AE54((void *)&bg.fileData[2], bg.memory);
-    CutsceneUnknownBackground__Func_215A248(&bg);
-    CutsceneUnknownBackground__Func_215A374(&bg);
-    CutsceneUnknownBackground__Func_215A788(&bg);
-    CutsceneUnknownBackground__Func_215A9A8(&bg, vramPixels, displayWidth, displayHeight);
+    CutscenePicture__ReadCoefs((CutscenePictureStream *)&picture.header[1], picture.lumaWork);
+    CutscenePicture__OrderCoefs(&picture);
+    CutscenePicture__Transform(&picture);
+    CutscenePicture__ArrangeBlocks(&picture);
+    CutscenePicture__DrawPixels(&picture, vramPixels, displayWidth, displayHeight);
 
-    HeapFree(HEAP_USER, bg.memory);
+    HeapFree(HEAP_USER, picture.lumaWork);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -5635,18 +5650,18 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A124(void *background, voi
 	str r0, [sp, #0x18]
 	ldr r0, [sp]
 	add r0, r0, #0x10
-	bl CutsceneUnknownBackground__Func_215AE54
+	bl CutscenePicture__ReadCoefs
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215A248
+	bl CutscenePicture__OrderCoefs
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215A374
+	bl CutscenePicture__Transform
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215A788
+	bl CutscenePicture__ArrangeBlocks
 	mov r1, r6
 	mov r2, r5
 	mov r3, r4
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215A9A8
+	bl CutscenePicture__DrawPixels
 	ldr r0, [sp, #4]
 	bl _FreeHEAP_USER
 	add sp, sp, #0x24
@@ -5656,10 +5671,25 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A124(void *background, voi
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A248(CutsceneBackgroundUnknown *work)
+// Puts the values of every block in the order of its rows
+NONMATCH_FUNC void CutscenePicture__OrderCoefs(CutscenePicture *work)
 {
 #ifdef NON_MATCHING
+    u16 count;
+    u16 i;
 
+    count = work->lumaWidth * work->lumaHeight;
+    for (i = 0; i < count; i += CUTSCENEPICTURE_BLOCK_SIZE)
+    {
+        CutscenePicture__OrderBlockCoefs(&work->lumaWork[i], &work->luma[i]);
+    }
+
+    count = work->chromaWidth * work->chromaHeight;
+    for (i = 0; i < count; i += CUTSCENEPICTURE_BLOCK_SIZE)
+    {
+        CutscenePicture__OrderBlockCoefs(&work->cbWork[i], &work->cb[i]);
+        CutscenePicture__OrderBlockCoefs(&work->crWork[i], &work->cr[i]);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -5676,7 +5706,7 @@ _0215A26C:
 	ldr r1, [r6, #0x10]
 	add r0, r0, r4, lsl #1
 	add r1, r1, r4, lsl #1
-	bl CutsceneUnknownBackground__Func_215A2F0
+	bl CutscenePicture__OrderBlockCoefs
 	add r0, r4, #0x10
 	mov r0, r0, lsl #0x10
 	cmp r5, r0, lsr #16
@@ -5695,12 +5725,12 @@ _0215A2B0:
 	ldr r1, [r6, #0x14]
 	add r0, r0, r5, lsl #1
 	add r1, r1, r5, lsl #1
-	bl CutsceneUnknownBackground__Func_215A2F0
+	bl CutscenePicture__OrderBlockCoefs
 	ldr r0, [r6, #0xc]
 	ldr r1, [r6, #0x18]
 	add r0, r0, r5, lsl #1
 	add r1, r1, r5, lsl #1
-	bl CutsceneUnknownBackground__Func_215A2F0
+	bl CutscenePicture__OrderBlockCoefs
 	add r0, r5, #0x10
 	mov r0, r0, lsl #0x10
 	cmp r4, r0, lsr #16
@@ -5712,7 +5742,7 @@ _0215A2B0:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A2F0(u16 *src, u16 *dst)
+NONMATCH_FUNC void CutscenePicture__OrderBlockCoefs(s16 *src, s16 *dst)
 {
 #ifdef NON_MATCHING
     dst[0]  = src[0];
@@ -5771,10 +5801,35 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A2F0(u16 *src, u16 *dst)
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A374(CutsceneBackgroundUnknown *work)
+// Turns the values of every block into samples. A group of 4x4 blocks goes at a time.
+NONMATCH_FUNC void CutscenePicture__Transform(CutscenePicture *work)
 {
 #ifdef NON_MATCHING
+    u16 stride;
+    u16 rows;
+    u16 row;
+    u16 column;
 
+    stride = work->lumaWidth * CUTSCENEPICTURE_BLOCK_SIDE;
+    rows   = work->lumaHeight / CUTSCENEPICTURE_BLOCK_SIDE;
+    for (row = 0; row < rows; row += CUTSCENEPICTURE_GROUP_SIDE)
+    {
+        for (column = 0; column < stride; column += CUTSCENEPICTURE_GROUP_SIDE * CUTSCENEPICTURE_BLOCK_SIZE)
+        {
+            CutscenePicture__TransformBlocks(work->luma, work->lumaWork, (u16)(column + row * stride), stride);
+        }
+    }
+
+    stride = work->chromaWidth * CUTSCENEPICTURE_BLOCK_SIDE;
+    rows   = work->chromaHeight / CUTSCENEPICTURE_BLOCK_SIDE;
+    for (row = 0; row < rows; row += CUTSCENEPICTURE_GROUP_SIDE)
+    {
+        for (column = 0; column < stride; column += CUTSCENEPICTURE_GROUP_SIDE * CUTSCENEPICTURE_BLOCK_SIZE)
+        {
+            CutscenePicture__TransformBlocks(work->cb, work->cbWork, (u16)(column + row * stride), stride);
+            CutscenePicture__TransformBlocks(work->cr, work->crWork, (u16)(column + row * stride), stride);
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -5801,7 +5856,7 @@ _0215A3B4:
 	ldr r1, [r10, #4]
 	mov r3, r8
 	mov r2, r2, lsr #0x10
-	bl CutsceneUnknownBackground__Func_215A490
+	bl CutscenePicture__TransformBlocks
 	add r0, r6, #0x40
 	mov r0, r0, lsl #0x10
 	cmp r8, r0, lsr #16
@@ -5836,13 +5891,13 @@ _0215A430:
 	ldr r1, [r10, #8]
 	mov r3, r6
 	mov r2, r2, lsr #0x10
-	bl CutsceneUnknownBackground__Func_215A490
+	bl CutscenePicture__TransformBlocks
 	mov r2, r5, lsl #0x10
 	ldr r0, [r10, #0x18]
 	ldr r1, [r10, #0xc]
 	mov r2, r2, lsr #0x10
 	mov r3, r6
-	bl CutsceneUnknownBackground__Func_215A490
+	bl CutscenePicture__TransformBlocks
 	add r0, r9, #0x40
 	mov r0, r0, lsl #0x10
 	cmp r6, r0, lsr #16
@@ -5860,10 +5915,34 @@ _0215A478:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A490(u16 *a1, u16 *a2, s32 a3, s32 a4)
+// Transforms a group of 4x4 blocks. 'stride' is what a row of blocks takes. The first value of each block, its average,
+// went through the transform once more with the ones of the other blocks of the group.
+NONMATCH_FUNC void CutscenePicture__TransformBlocks(s16 *src, s16 *dst, s32 start, s32 stride)
 {
 #ifdef NON_MATCHING
+    s16 averages[CUTSCENEPICTURE_BLOCK_SIZE];
 
+    for (s32 i = 0; i < CUTSCENEPICTURE_BLOCK_SIZE; i++)
+    {
+        averages[i] = src[start + (i / CUTSCENEPICTURE_GROUP_SIDE) * stride + (i % CUTSCENEPICTURE_GROUP_SIDE) * CUTSCENEPICTURE_BLOCK_SIZE];
+    }
+
+    CutscenePicture__TransformBlock(averages, averages);
+
+    for (s32 i = 0; i < CUTSCENEPICTURE_BLOCK_SIZE; i++)
+    {
+        src[start + (i / CUTSCENEPICTURE_GROUP_SIDE) * stride + (i % CUTSCENEPICTURE_GROUP_SIDE) * CUTSCENEPICTURE_BLOCK_SIZE] = averages[i];
+    }
+
+    for (s32 row = 0; row < CUTSCENEPICTURE_GROUP_SIDE; row++)
+    {
+        u16 block = row * stride + start;
+        for (s32 column = 0; column < CUTSCENEPICTURE_GROUP_SIDE; column++)
+        {
+            s32 offset = block + column * CUTSCENEPICTURE_BLOCK_SIZE;
+            CutscenePicture__TransformBlock(&src[offset], &dst[offset]);
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, lr}
@@ -5912,7 +5991,7 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A490(u16 *a1, u16 *a2, s32
 	strh r3, [sp, #0x1c]
 	ldrsh r2, [r2, #0x60]
 	strh r2, [sp, #0x1e]
-	bl CutsceneUnknownBackground__Func_215A640
+	bl CutscenePicture__TransformBlock
 	ldrsh r0, [sp]
 	add r2, r5, r6, lsl #1
 	add r1, r2, r6, lsl #1
@@ -5955,19 +6034,19 @@ _0215A5DC:
 	mov r4, r0, lsr #0x10
 	add r0, r9, r4, lsl #1
 	add r1, r8, r4, lsl #1
-	bl CutsceneUnknownBackground__Func_215A640
+	bl CutscenePicture__TransformBlock
 	add r1, r4, #0x10
 	add r0, r9, r1, lsl #1
 	add r1, r8, r1, lsl #1
-	bl CutsceneUnknownBackground__Func_215A640
+	bl CutscenePicture__TransformBlock
 	add r1, r4, #0x20
 	add r0, r9, r1, lsl #1
 	add r1, r8, r1, lsl #1
-	bl CutsceneUnknownBackground__Func_215A640
+	bl CutscenePicture__TransformBlock
 	add r1, r4, #0x30
 	add r0, r9, r1, lsl #1
 	add r1, r8, r1, lsl #1
-	bl CutsceneUnknownBackground__Func_215A640
+	bl CutscenePicture__TransformBlock
 	add r0, r10, #1
 	mov r0, r0, lsl #0x10
 	mov r10, r0, lsr #0x10
@@ -5980,25 +6059,52 @@ _0215A5DC:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A640(u16 *a1, u16 *a2)
+// The transform of a block: its rows, its columns and a quarter of the result, rounded
+NONMATCH_FUNC void CutscenePicture__TransformBlock(s16 *src, s16 *dst)
 {
 #ifdef NON_MATCHING
+    s32 i;
 
+    for (i = 0; i < CUTSCENEPICTURE_BLOCK_SIDE; i++)
+    {
+        CutscenePicture__TransformRow(&src[i * CUTSCENEPICTURE_BLOCK_SIDE], &dst[i * CUTSCENEPICTURE_BLOCK_SIDE]);
+    }
+
+    for (i = 0; i < CUTSCENEPICTURE_BLOCK_SIDE; i++)
+    {
+        for (s32 j = 0; j < i; j++)
+        {
+            s16 value                                = dst[i * CUTSCENEPICTURE_BLOCK_SIDE + j];
+            dst[i * CUTSCENEPICTURE_BLOCK_SIDE + j] = dst[j * CUTSCENEPICTURE_BLOCK_SIDE + i];
+            dst[j * CUTSCENEPICTURE_BLOCK_SIDE + i] = value;
+        }
+    }
+
+    for (i = 0; i < CUTSCENEPICTURE_BLOCK_SIDE; i++)
+    {
+        CutscenePicture__TransformRow(&dst[i * CUTSCENEPICTURE_BLOCK_SIDE], &dst[i * CUTSCENEPICTURE_BLOCK_SIDE]);
+    }
+
+    for (i = 0; i < CUTSCENEPICTURE_BLOCK_SIZE; i++)
+    {
+        s32 value = dst[i];
+        dst[i]    = (value >= 0 ? value + 2 : value - 2) / 4;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
 	mov r5, r0
 	mov r4, r1
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r5, #8
 	add r1, r4, #8
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r5, #0x10
 	add r1, r4, #0x10
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r5, #0x18
 	add r1, r4, #0x18
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	mov r6, #0
 	mov r8, r6
 	mov r5, r6
@@ -6027,16 +6133,16 @@ _0215A6C0:
 	blt _0215A680
 	mov r0, r4
 	mov r1, r4
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r4, #8
 	mov r1, r0
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r4, #0x10
 	mov r1, r0
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	add r0, r4, #0x18
 	mov r1, r0
-	bl CutsceneUnknownBackground__Func_215A738
+	bl CutscenePicture__TransformRow
 	mov r3, #0
 _0215A704:
 	mov r2, r3, lsl #1
@@ -6057,10 +6163,19 @@ _0215A704:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A738(s16 *a1, s16 *a2)
+// The transform of four values (Walsh-Hadamard: only additions and subtractions)
+NONMATCH_FUNC void CutscenePicture__TransformRow(s16 *src, s16 *dst)
 {
 #ifdef NON_MATCHING
+    s32 a = src[0];
+    s32 b = src[1];
+    s32 c = src[2];
+    s32 d = src[3];
 
+    dst[0] = a + b + c + d;
+    dst[1] = a + b - c - d;
+    dst[2] = a - b - c + d;
+    dst[3] = a - b + c - d;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -6088,10 +6203,46 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A738(s16 *a1, s16 *a2)
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A788(CutsceneBackgroundUnknown *work)
+// Copies the samples from their blocks to the rows of the picture
+NONMATCH_FUNC void CutscenePicture__ArrangeBlocks(CutscenePicture *work)
 {
 #ifdef NON_MATCHING
+    s32 src;
+    s32 dst;
+    s32 x;
+    s32 y;
+    s32 row;
 
+    src = 0;
+    for (y = 0; y < work->lumaHeight; y += CUTSCENEPICTURE_BLOCK_SIDE)
+    {
+        for (x = 0; x < work->lumaWidth; x += CUTSCENEPICTURE_BLOCK_SIDE)
+        {
+            dst = y * work->lumaWidth + x;
+            for (row = 0; row < CUTSCENEPICTURE_BLOCK_SIDE; row++)
+            {
+                MI_CpuCopy32(&work->lumaWork[src], &work->luma[dst], CUTSCENEPICTURE_BLOCK_SIDE * sizeof(s16));
+                src += CUTSCENEPICTURE_BLOCK_SIDE;
+                dst += work->lumaWidth;
+            }
+        }
+    }
+
+    src = 0;
+    for (y = 0; y < work->chromaHeight; y += CUTSCENEPICTURE_BLOCK_SIDE)
+    {
+        for (x = 0; x < work->chromaWidth; x += CUTSCENEPICTURE_BLOCK_SIDE)
+        {
+            dst = y * work->chromaWidth + x;
+            for (row = 0; row < CUTSCENEPICTURE_BLOCK_SIDE; row++)
+            {
+                MI_CpuCopy32(&work->cbWork[src], &work->cb[dst], CUTSCENEPICTURE_BLOCK_SIDE * sizeof(s16));
+                MI_CpuCopy32(&work->crWork[src], &work->cr[dst], CUTSCENEPICTURE_BLOCK_SIDE * sizeof(s16));
+                src += CUTSCENEPICTURE_BLOCK_SIDE;
+                dst += work->chromaWidth;
+            }
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -6242,10 +6393,41 @@ _0215A994:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A9A8(CutsceneBackgroundUnknown *work, u16 *a2, u32 a3, u32 a4)
+// Draws the picture from its three planes
+NONMATCH_FUNC void CutscenePicture__DrawPixels(CutscenePicture *work, u16 *pixels, u32 displayWidth, u32 displayHeight)
 {
 #ifdef NON_MATCHING
+    s16 *luma = work->luma;
+    s16 *cb   = work->cb;
+    s16 *cr   = work->cr;
 
+    MI_CpuClear16(pixels, displayHeight * (displayWidth * sizeof(u16)));
+
+    CutscenePicture__ExpandSamples(luma, work->lumaWidth * work->lumaHeight, work->header->lumaBits);
+    CutscenePicture__ExpandSamples(cb, work->chromaWidth * work->chromaHeight, work->header->chromaBits);
+    CutscenePicture__ExpandSamples(cr, work->chromaWidth * work->chromaHeight, work->header->chromaBits);
+
+    u32 width  = displayWidth;
+    u32 height = displayHeight;
+    if (width > work->header->width)
+        width = work->header->width;
+    if (height > work->header->height)
+        height = work->header->height;
+
+    for (u32 y = 0; y < height; y++)
+    {
+        u32 lumaY   = y / work->header->lumaScale;
+        u32 chromaY = y / work->header->chromaScale;
+
+        for (u32 x = 0; x < width; x++)
+        {
+            u32 chromaPos = chromaY * work->chromaWidth + x / work->header->chromaScale;
+            u32 lumaPos   = lumaY * work->lumaWidth + x / work->header->lumaScale;
+
+            *pixels = CutscenePicture__GetColor(luma[lumaPos], cb[chromaPos], cr[chromaPos]);
+            pixels++;
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -6270,21 +6452,21 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215A9A8(CutsceneBackgroundUnk
 	ldrb r2, [r0, #4]
 	ldr r0, [sp, #8]
 	mul r1, r3, r1
-	bl CutsceneUnknownBackground__Func_215AB20
+	bl CutscenePicture__ExpandSamples
 	ldr r2, [r6, #0]
 	ldrh r3, [r6, #0x20]
 	ldrh r1, [r6, #0x22]
 	ldrb r2, [r2, #5]
 	ldr r0, [sp, #4]
 	mul r1, r3, r1
-	bl CutsceneUnknownBackground__Func_215AB20
+	bl CutscenePicture__ExpandSamples
 	ldr r2, [r6, #0]
 	ldrh r3, [r6, #0x20]
 	ldrh r1, [r6, #0x22]
 	ldrb r2, [r2, #5]
 	mov r0, r11
 	mul r1, r3, r1
-	bl CutsceneUnknownBackground__Func_215AB20
+	bl CutscenePicture__ExpandSamples
 	ldr r1, [r6, #0]
 	ldrh r0, [r1, #0]
 	ldrh r1, [r1, #2]
@@ -6331,7 +6513,7 @@ _0215AAA4:
 	ldrsh r1, [r1, r2]
 	ldrsh r2, [r11, r2]
 	ldrsh r0, [r0, r3]
-	bl CutsceneUnknownBackground__Func_215ADA0
+	bl CutscenePicture__GetColor
 	add r7, r7, #1
 	strh r0, [r5], #2
 	cmp r7, r4
@@ -6350,10 +6532,80 @@ _0215AB00:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215AB20(s16 *a1, u32 a2, s32 a3)
+// Turns samples of so many bits into samples of 8, with the high bits repeated in the low ones
+NONMATCH_FUNC void CutscenePicture__ExpandSamples(s16 *samples, u32 count, u32 bits)
 {
 #ifdef NON_MATCHING
+    u32 i;
+    s32 value;
 
+    switch (bits)
+    {
+        case 0:
+            break;
+
+        case 1:
+            for (i = 0; i < count; i++)
+            {
+                samples[i] = samples[i] >= 1 ? 0xFF : 0;
+            }
+            break;
+
+        case 2:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 3);
+                samples[i] = value | value << 2 | value << 4 | value << 6;
+            }
+            break;
+
+        case 3:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 7);
+                samples[i] = value >> 1 | value << 2 | value << 5;
+            }
+            break;
+
+        case 4:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 0xF);
+                samples[i] = value | value << 4;
+            }
+            break;
+
+        case 5:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 0x1F);
+                samples[i] = value >> 2 | value << 3;
+            }
+            break;
+
+        case 6:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 0x3F);
+                samples[i] = value >> 4 | value << 2;
+            }
+            break;
+
+        case 7:
+            for (i = 0; i < count; i++)
+            {
+                value      = MTM_MATH_CLIP(samples[i], 0, 0x7F);
+                samples[i] = value >> 6 | value << 1;
+            }
+            break;
+
+        case 8:
+            for (i = 0; i < count; i++)
+            {
+                samples[i] = MTM_MATH_CLIP(samples[i], 0, 0xFF);
+            }
+            break;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -6538,10 +6790,18 @@ _0215AD70:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215ADA0(s32 a1, s32 a2, s32 a3)
+// The color of a brightness and two color differences, all of 8 bits (the usual YCbCr of the JPEG files)
+NONMATCH_FUNC u16 CutscenePicture__GetColor(s32 y, s32 cb, s32 cr)
 {
 #ifdef NON_MATCHING
+    cb -= 128;
+    cr -= 128;
 
+    s32 r = (FX32_TO_WHOLE(FX32_FROM_WHOLE(y) + cr * CUTSCENEPICTURE_CR_TO_R) + 4) >> 3;
+    s32 g = (FX32_TO_WHOLE(FX32_FROM_WHOLE(y) - cb * CUTSCENEPICTURE_CB_TO_G - cr * CUTSCENEPICTURE_CR_TO_G) + 4) >> 3;
+    s32 b = (FX32_TO_WHOLE(FX32_FROM_WHOLE(y) + cb * CUTSCENEPICTURE_CB_TO_B) + 4) >> 3;
+
+    return GX_RGBA(MTM_MATH_CLIP(r, 0, 31), MTM_MATH_CLIP(g, 0, 31), MTM_MATH_CLIP(b, 0, 31), 1);
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -6590,10 +6850,45 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215ADA0(s32 a1, s32 a2, s32 a
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215AE54(u8 *a1, u16 *a2)
+// Reads the values of all the blocks. They come in runs of values with the same number of bits: that number, how many
+// they are and their bits, or nothing more if it is 0, for a run of zeros.
+NONMATCH_FUNC void CutscenePicture__ReadCoefs(CutscenePictureStream *stream, s16 *coefs)
 {
 #ifdef NON_MATCHING
+    u32 category;
+    u32 value;
+    u32 run;
 
+    u32 position = 0;
+    u32 count    = 0;
+    while (count * sizeof(s16) < stream->size)
+    {
+        position = CutscenePicture__ReadCategory(stream->bits, position, &category);
+
+        if (stream->runBits[category] == 0)
+        {
+            run = 1;
+        }
+        else
+        {
+            position = CutscenePicture__ReadBits(stream->bits, position, stream->runBits[category], &run);
+            run++;
+        }
+
+        if (category != 0)
+        {
+            for (u32 i = 0; i < run; i++)
+            {
+                position       = CutscenePicture__ReadBits(stream->bits, position, category, &value);
+                coefs[count++] = CutscenePicture__GetCoef(value, category);
+            }
+        }
+        else
+        {
+            MI_CpuClear16(&coefs[count], run * sizeof(s16));
+            count += run;
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, lr}
@@ -6610,7 +6905,7 @@ _0215AE7C:
 	add r2, sp, #8
 	mov r1, r5
 	add r0, r9, #0x20
-	bl CutsceneUnknownBackground__Func_215AF60
+	bl CutscenePicture__ReadCategory
 	ldr r1, [sp, #8]
 	mov r5, r0
 	add r0, r9, r1
@@ -6622,7 +6917,7 @@ _0215AE7C:
 	add r3, sp, #0
 	mov r1, r5
 	add r0, r9, #0x20
-	bl CutsceneUnknownBackground__Func_215B094
+	bl CutscenePicture__ReadBits
 	ldr r1, [sp]
 	mov r5, r0
 	add r0, r1, #1
@@ -6641,11 +6936,11 @@ _0215AEEC:
 	mov r1, r5
 	mov r3, r4
 	add r0, r9, #0x20
-	bl CutsceneUnknownBackground__Func_215B094
+	bl CutscenePicture__ReadBits
 	mov r5, r0
 	ldr r0, [sp, #4]
 	ldr r1, [sp, #8]
-	bl CutsceneUnknownBackground__Func_215B108
+	bl CutscenePicture__GetCoef
 	mov r1, r6, lsl #1
 	strh r0, [r8, r1]
 	ldr r0, [sp]
@@ -6673,10 +6968,62 @@ _0215AF4C:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215AF60(s32 a1, s32 a2, u32 *a3)
+// Reads the number of bits of the values of a run, and returns the position after it: 1 is 0, 01 is 1, 001 is 2, 0001x
+// is 3 and 4, 00001xx is 5 to 8 and 000001xxx is 9 to 16
+NONMATCH_FUNC u32 CutscenePicture__ReadCategory(const u32 *bits, u32 position, u32 *category)
 {
 #ifdef NON_MATCHING
+    CutscenePictureBitReader reader;
+    CutscenePicture__InitBitReader(&reader, bits, position);
 
+    s32 zeros = 0;
+    while (!CutscenePicture__ReadBit(&reader))
+    {
+        zeros++;
+    }
+
+    u32 rest = 0;
+    switch (zeros)
+    {
+        case 0:
+            *category = 0;
+            break;
+
+        case 1:
+            *category = 1;
+            break;
+
+        case 2:
+            *category = 2;
+            break;
+
+        case 3:
+            if (CutscenePicture__ReadBit(&reader))
+                *category = 4;
+            else
+                *category = 3;
+            break;
+
+        case 4:
+            if (CutscenePicture__ReadBit(&reader))
+                rest |= 2;
+            if (CutscenePicture__ReadBit(&reader))
+                rest |= 1;
+            *category = 5 + rest;
+            break;
+
+        case 5:
+            if (CutscenePicture__ReadBit(&reader))
+                rest |= 4;
+            if (CutscenePicture__ReadBit(&reader))
+                rest |= 2;
+            if (CutscenePicture__ReadBit(&reader))
+                rest |= 1;
+            *category = 9 + rest;
+            break;
+    }
+
+    return CutscenePicture__GetBitPosition(&reader);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, lr}
@@ -6687,17 +7034,17 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215AF60(s32 a1, s32 a2, u32 *
 	add r0, sp, #0
 	mov r1, r5
 	mov r2, r3
-	bl CutsceneUnknownBackground__Func_215B158
+	bl CutscenePicture__InitBitReader
 	add r0, sp, #0
 	mov r6, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	bne _0215AFB0
 	add r5, sp, #0
 _0215AF9C:
 	mov r0, r5
 	add r6, r6, #1
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	beq _0215AF9C
 _0215AFB0:
@@ -6725,7 +7072,7 @@ _0215AFEC:
 	b _0215B084
 _0215AFF8:
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	moveq r0, #3
 	streq r0, [r4]
@@ -6735,11 +7082,11 @@ _0215AFF8:
 _0215B018:
 	add r0, sp, #0
 	mov r5, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	orrne r5, r5, #2
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	orrne r5, r5, #1
 	add r0, r5, #5
@@ -6748,22 +7095,22 @@ _0215B018:
 _0215B048:
 	add r0, sp, #0
 	mov r5, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	orrne r5, r5, #4
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	orrne r5, r5, #2
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	orrne r5, r5, #1
 	add r0, r5, #9
 	str r0, [r4]
 _0215B084:
 	add r0, sp, #0
-	bl CutsceneUnknownBackground__Func_215B170
+	bl CutscenePicture__GetBitPosition
 	add sp, sp, #0xc
 	ldmia sp!, {r3, r4, r5, r6, pc}
 
@@ -6771,10 +7118,24 @@ _0215B084:
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215B094(s32 a1, u32 a2, u32 a3, s32 *a4)
+// Reads a number, from its low bit to its high one, and returns the position after it
+NONMATCH_FUNC u32 CutscenePicture__ReadBits(const u32 *bits, u32 position, u32 count, u32 *value)
 {
 #ifdef NON_MATCHING
+    CutscenePictureBitReader reader;
+    CutscenePicture__InitBitReader(&reader, bits, position);
 
+    *value   = 0;
+    u32 mask = 1;
+    for (u32 i = 0; i < count; i++)
+    {
+        if (CutscenePicture__ReadBit(&reader))
+            *value |= mask;
+
+        mask <<= 1;
+    }
+
+    return position + count;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, lr}
@@ -6786,7 +7147,7 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215B094(s32 a1, u32 a2, u32 a
 	mov r1, r4
 	mov r2, r9
 	mov r7, r3
-	bl CutsceneUnknownBackground__Func_215B158
+	bl CutscenePicture__InitBitReader
 	mov r6, #0
 	str r6, [r7]
 	cmp r8, #0
@@ -6795,7 +7156,7 @@ NONMATCH_FUNC void CutsceneUnknownBackground__Func_215B094(s32 a1, u32 a2, u32 a
 	add r4, sp, #0
 _0215B0D4:
 	mov r0, r4
-	bl CutsceneUnknownBackground__Func_215B180
+	bl CutscenePicture__ReadBit
 	cmp r0, #0
 	ldrne r0, [r7, #0]
 	add r6, r6, #1
@@ -6813,7 +7174,7 @@ _0215B0FC:
 #endif
 }
 
-s16 CutsceneUnknownBackground__Func_215B108(s32 value, s32 id)
+s16 CutscenePicture__GetCoef(s32 value, s32 id)
 {
     static const u32 maskTable[] = { 0, 1, 3, 7, 0xF, 0x1F, 0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF, 0x3FFF, 0x7FFF, 0xFFFF };
 
@@ -6829,17 +7190,17 @@ s16 CutsceneUnknownBackground__Func_215B108(s32 value, s32 id)
     return -(s16)value;
 }
 
-void CutsceneUnknownBackground__Func_215B158(u32 *a1, s32 a2, u32 a3)
+void CutscenePicture__InitBitReader(CutscenePictureBitReader *reader, const u32 *bits, u32 position)
 {
-    a1[0] = a2;
-    a1[1] = a3 >> 5;
-    a1[2] = a3 & 31;
+    reader->data = bits;
+    reader->word = position >> 5;
+    reader->bit  = position & 31;
 }
 
-NONMATCH_FUNC u32 CutsceneUnknownBackground__Func_215B170(u32 *a1)
+NONMATCH_FUNC u32 CutscenePicture__GetBitPosition(CutscenePictureBitReader *reader)
 {
 #ifdef NON_MATCHING
-    return a1[2] + 32 * a1[1];
+    return reader->bit + 32 * reader->word;
 #else
     // clang-format off
 	ldr r1, [r0, #4]
@@ -6851,18 +7212,23 @@ NONMATCH_FUNC u32 CutsceneUnknownBackground__Func_215B170(u32 *a1)
 #endif
 }
 
-NONMATCH_FUNC void CutsceneUnknownBackground__Func_215B180(u32 *a1)
+// The next bit of the stream, 0 or not 0
+NONMATCH_FUNC u32 CutscenePicture__ReadBit(CutscenePictureBitReader *reader)
 {
 #ifdef NON_MATCHING
-    if (a1[2] < 31)
+    u32 value = reader->data[reader->word] & (1 << reader->bit);
+
+    if (reader->bit < 31)
     {
-        a1[2]++;
+        reader->bit++;
     }
     else
     {
-        a1[2] = 0;
-        a1[1]++;
+        reader->bit = 0;
+        reader->word++;
     }
+
+    return value;
 #else
     // clang-format off
 	ldr r2, [r0, #0]

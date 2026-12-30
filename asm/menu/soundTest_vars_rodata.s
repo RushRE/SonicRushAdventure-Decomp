@@ -7,8 +7,8 @@
 SoundTest__touchAreaTable: // 0x02161908
 	.hword 1, 2, 3, 4, 0xB
 
-.public _02161912
-_02161912: // 0x02161912
+.public SoundTest__drumRowCounts
+SoundTest__drumRowCounts: // 0x02161912
 	.hword 5, 3, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
 	.hword 1, 1, 1, 2, 2, 3, 5
 

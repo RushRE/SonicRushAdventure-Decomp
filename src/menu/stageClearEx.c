@@ -122,8 +122,8 @@ static void StageClearEx_State_FadeOut(StageClearEx *work);
 static void DrawNumberForStageClearEx(AnimatorSprite *aniNumbers, s16 x, s16 y, u16 spacing, u16 digitCount, BOOL showAll, u32 number);
 static u32 CalcStageClearExTimeBonus(u32 time);
 static u32 CalcStageClearExRingBonus(u32 rings);
-static void Lerp_StageClearExScoreBonus(s32 type, TaskUnknown204BE48 *work, void *arg);
-static void Lerp_StageClearExScoreTotal(s32 type, TaskUnknown204BE48 *work, void *arg);
+static void Lerp_StageClearExScoreBonus(s32 type, TweenTask *work, void *arg);
+static void Lerp_StageClearExScoreTotal(s32 type, TweenTask *work, void *arg);
 
 static void StageClearEx_Main_Core(void);
 static void StageClearEx_Main_AnimationManager(void);
@@ -657,7 +657,7 @@ void StageClearEx_State_FadeIn(StageClearEx *work)
 
     for (; gfxControl != &camera->gfxControl[2]; gfxControl++)
     {
-        gfxControl->brightness = Task__Unknown204BE48__LerpValue(startBrightness, RENDERCORE_BRIGHTNESS_DEFAULT, (work->timer << 6), 0);
+        gfxControl->brightness = TweenValue(startBrightness, RENDERCORE_BRIGHTNESS_DEFAULT, (work->timer << 6), 0);
     }
 
     if (work->timer == 64)
@@ -680,7 +680,7 @@ void StageClearEx_State_InitText(StageClearEx *work)
     StageClearExGraphics2D *graphics2D = &work->graphics2D;
 
     graphics2D->nameMoveSpeed = FLOAT_TO_FX32(1.5);
-    Task__Unknown204BE48__Create(&graphics2D->namePos.y, 4, -FLOAT_TO_FX32(22.0), FLOAT_TO_FX32(22.0), 0, 16, Task__Unknown204BE48__LerpValue, 0, 0, 0, 0,
+    CreateTweenTask(&graphics2D->namePos.y, 4, -FLOAT_TO_FX32(22.0), FLOAT_TO_FX32(22.0), 0, 16, TweenValue, 0, 0, 0, 0,
                                  TASK_PRIORITY_UPDATE_LIST_START + 0x62, TASK_GROUP(0));
 
     SetStageClearExState(work, StageClearEx_State_DisplayText);
@@ -704,11 +704,11 @@ void StageClearEx_State_InitScore(StageClearEx *work)
     u32 high                     = (mtMathRand() << 4);
     graphics2D->scoreRandDisplay = high | low;
 
-    Task__Unknown204BE48__Create(&graphics2D->scoreBonusPos[0], 2, -160, 0, 0, 16, Task__Unknown204BE48__LerpValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreBonus, work, 0,
+    CreateTweenTask(&graphics2D->scoreBonusPos[0], 2, -160, 0, 0, 16, TweenValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreBonus, work, 0,
                                  TASK_PRIORITY_UPDATE_LIST_START + 0x62, TASK_GROUP(0));
-    Task__Unknown204BE48__Create(&graphics2D->scoreBonusPos[1], 2, -160, 0, 16, 16, Task__Unknown204BE48__LerpValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreBonus, work, 0,
+    CreateTweenTask(&graphics2D->scoreBonusPos[1], 2, -160, 0, 16, 16, TweenValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreBonus, work, 0,
                                  TASK_PRIORITY_UPDATE_LIST_START + 0x62, TASK_GROUP(0));
-    Task__Unknown204BE48__Create(&graphics2D->scoreTotalPos, 2, -160, 0, 32, 16, Task__Unknown204BE48__LerpValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreTotal, work, 0,
+    CreateTweenTask(&graphics2D->scoreTotalPos, 2, -160, 0, 32, 16, TweenValue, -FLOAT_TO_FX32(1.0), Lerp_StageClearExScoreTotal, work, 0,
                                  TASK_PRIORITY_UPDATE_LIST_START + 0x62, TASK_GROUP(0));
 
     SetStageClearExState(work, StageClearEx_State_EnterScores);
@@ -720,7 +720,7 @@ void StageClearEx_State_EnterScores(StageClearEx *work)
 
     if ((work->timer & 1) != 0)
     {
-        graphics2D->scoreRandDisplay = Task__Unknown204BE48__Rand() % 1000000;
+        graphics2D->scoreRandDisplay = GetRandomDisplayNumber() % 1000000;
     }
 
     if (work->timer > 90)
@@ -735,7 +735,7 @@ void StageClearEx_State_RevealTotalScore(StageClearEx *work)
 
     if ((work->timer & 1) != 0)
     {
-        graphics2D->scoreRandDisplay = Task__Unknown204BE48__Rand() % 1000000;
+        graphics2D->scoreRandDisplay = GetRandomDisplayNumber() % 1000000;
     }
 
     graphics2D->scoreRandDigitCount = work->timer >> 4;
@@ -777,7 +777,7 @@ void StageClearEx_State_RankAppear(StageClearEx *work)
 {
     StageClearExGraphics2D *graphics2D = &work->graphics2D;
 
-    graphics2D->rankScale = Task__Unknown204BE48__LerpValue(FLOAT_TO_FX32(1.5), FLOAT_TO_FX32(1.0), (work->timer << 7), -FLOAT_TO_FX32(3.0));
+    graphics2D->rankScale = TweenValue(FLOAT_TO_FX32(1.5), FLOAT_TO_FX32(1.0), (work->timer << 7), -FLOAT_TO_FX32(3.0));
     if (work->timer > 32)
     {
         graphics2D->rankScale = FLOAT_TO_FX32(1.0);
@@ -830,7 +830,7 @@ void StageClearEx_State_FadeOut(StageClearEx *work)
 
     for (; gfxControl != &camera->gfxControl[2]; gfxControl++)
     {
-        gfxControl->brightness = Task__Unknown204BE48__LerpValue(RENDERCORE_BRIGHTNESS_DEFAULT, RENDERCORE_BRIGHTNESS_BLACK, (work->timer << 7), FLOAT_TO_FX32(0.0));
+        gfxControl->brightness = TweenValue(RENDERCORE_BRIGHTNESS_DEFAULT, RENDERCORE_BRIGHTNESS_BLACK, (work->timer << 7), FLOAT_TO_FX32(0.0));
     }
 
     if (work->timer == 32)
@@ -887,7 +887,7 @@ u32 CalcStageClearExRingBonus(u32 rings)
     return 5000;
 }
 
-void Lerp_StageClearExScoreBonus(s32 type, TaskUnknown204BE48 *work, void *arg)
+void Lerp_StageClearExScoreBonus(s32 type, TweenTask *work, void *arg)
 {
     if (type == 4)
     {
@@ -895,7 +895,7 @@ void Lerp_StageClearExScoreBonus(s32 type, TaskUnknown204BE48 *work, void *arg)
     }
 }
 
-void Lerp_StageClearExScoreTotal(s32 type, TaskUnknown204BE48 *work, void *arg)
+void Lerp_StageClearExScoreTotal(s32 type, TweenTask *work, void *arg)
 {
     StageClearEx *stageClear = (StageClearEx *)arg;
 

@@ -1,7 +1,7 @@
 #include <ex/system/exDrawReq.h>
 #include <ex/system/exDrawFade.h>
 #include <game/graphics/drawState.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 #include <ex/system/exSystem.h>
 #include <ex/boss/exBoss.h>
 #include <ex/system/exUtils.h>
@@ -39,7 +39,11 @@ typedef struct exDrawReqTask_
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+u16 exDrawFadeTask__word_2176444[4];
+#else
 NOT_DECOMPILED u16 exDrawFadeTask__word_2176444[4];
+#endif
 
 static u16 sRequestListSize;
 static exDrawRequest *sRequestBuffer;
@@ -54,9 +58,6 @@ static exDrawReqTaskConfig sGlobalModelConfig;
 extern void ApplyExDrawCameraConfig(ExDrawCameraConfig *work);
 extern void SetExDrawLightConfig(ExDrawLightConfig *config);
 
-static void InitExDrawRequestBossHomingLaserTrail(EX_ACTION_TRAIL_WORK *work, VecFx32 *pos);
-static void InitExDrawRequestBossFireDragonTrail(EX_ACTION_TRAIL_WORK *work, VecFx32 *pos);
-static void InitExDrawRequestPlayerTrail(EX_ACTION_TRAIL_WORK *work, VecFx32 *pos);
 
 static void ProcessModelExDrawRequest(EX_ACTION_NN_WORK *work);
 
@@ -1092,7 +1093,7 @@ NONMATCH_FUNC void ProcessTrailExDrawRequest(EX_ACTION_TRAIL_WORK *work)
     if (GetSwapBuffer3DTask() == NULL)
         return;
 
-    Unknown2066510__Func_2066D18(trail->position, ARRAY_COUNT(trailBuffer), trailBuffer, &matrix);
+    VecMath__PackVertices(trail->position, ARRAY_COUNT(trailBuffer), trailBuffer, &matrix);
 
     ExDrawCameraConfig *cameraA;
     ExDrawCameraConfig *cameraB;
@@ -1194,7 +1195,7 @@ NONMATCH_FUNC void ProcessTrailExDrawRequest(EX_ACTION_TRAIL_WORK *work)
 	add r3, sp, #0x34
 	add r0, r9, #8
 	mov r1, #0x1e
-	bl Unknown2066510__Func_2066D18
+	bl VecMath__PackVertices
 	ldrb r0, [r4, #0x26c]
 	mov r0, r0, lsl #0x1c
 	mov r0, r0, lsr #0x1f

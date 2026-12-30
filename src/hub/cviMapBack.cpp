@@ -7,8 +7,8 @@
 #include <game/graphics/background.h>
 #include <hub/hubConfig.h>
 #include <hub/hubControl.hpp>
-#include <game/graphics/backgroundUnknown.h>
-#include <game/math/unknown2051334.h>
+#include <game/graphics/tilePixels.h>
+#include <game/math/interpolate.h>
 
 // resources
 #include <resources/bb/vi_map_back.h>
@@ -141,11 +141,57 @@ struct CViMapBackAssetBundle
 // 	    /*[CVIMAPBACK_DECORSPRITE_PRETTY_FLOWER_GARDEN] =*/ NULL,
 // 	};
 
+#ifdef NON_MATCHING
+extern const Vec2Fx16 viMapBackSpriteDecorPositionList[CVIMAPBACK_DECORSPRITE_COUNT] = {
+    { 128, 114 }, { 208, 40 }, { 160, 201 }, { 204, 146 }, { 76, 170 }, { 236, 122 }, { 0, 0 }, { 112, 0 }, { 93, 95 }, { 0, 80 }, { 50, 36 },
+    { 80, 80 }, { 0, 0 }, { 128, 160 }, { 128, 160 },
+};
+extern const Vec2Fx16 viMapBackSpriteDecorAltPositionList[CVIMAPBACK_DECORSPRITE_COUNT] = {
+    { 140, 122 }, { 228, 52 }, { 168, 209 }, { 204, 122 }, { 76, 146 }, { 236, 98 }, { 72, 24 }, { 136, 16 }, { 101, 103 }, { 56, 112 }, { 54, 44 },
+    { 94, 95 }, { 16, 80 }, { 140, 176 }, { 140, 176 },
+};
+
+extern const SpriteDecorConfigFunc ViMapBack__spriteDecorConfig1[CVIMAPBACK_DECORSPRITE_COUNT] = {
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    CViMapBack::SpriteDecorConfig1_Seagull,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    CViMapBack::SpriteDecorConfig1_Whale,
+    NULL,
+    NULL,
+};
+extern const SpriteDecorConfigFunc ViMapBack__spriteDecorConfig2[CVIMAPBACK_DECORSPRITE_COUNT] = {
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    CViMapBack::SpriteDecorConfig2_Seagull,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    CViMapBack::SpriteDecorConfig2_Whale,
+    NULL,
+    NULL,
+};
+#else
 NOT_DECOMPILED const Vec2Fx16 viMapBackSpriteDecorPositionList[CVIMAPBACK_DECORSPRITE_COUNT];
 NOT_DECOMPILED const Vec2Fx16 viMapBackSpriteDecorAltPositionList[CVIMAPBACK_DECORSPRITE_COUNT];
 
 NOT_DECOMPILED const SpriteDecorConfigFunc ViMapBack__spriteDecorConfig1[CVIMAPBACK_DECORSPRITE_COUNT];
 NOT_DECOMPILED const SpriteDecorConfigFunc ViMapBack__spriteDecorConfig2[CVIMAPBACK_DECORSPRITE_COUNT];
+#endif
 
 static const u8 sOamOrderList[] = { SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_29, SPRITE_ORDER_30, SPRITE_ORDER_30,
                                               SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_30, SPRITE_ORDER_30,
@@ -655,7 +701,7 @@ void CViMapBack::LoadAssets()
     this->decorAnimTimer = 0;
 
     FontDMAControl__InitWithParams(&this->fontDmaControl, GRAPHICS_ENGINE_B, BACKGROUND_1, 0);
-    FontDMAControl__Func_2051BF4(&this->fontDmaControl, 0);
+    FontDMAControl__Start(&this->fontDmaControl, 0);
 
     this->DrawIslandBackgrounds(0, 0);
 }
@@ -956,11 +1002,11 @@ void CViMapBack::CopyToCanvas(void *pixels, u16 startX, u16 startY, u16 width, u
 {
     if (this->blitImageID >= this->vmiFile.GetImageCount())
     {
-        BackgroundUnknown__Func_204CB40(this->canvasPixels, 36, TILE_SIZE * startX, TILE_SIZE * startY, TILE_SIZE * width, TILE_SIZE * height, pixels, width, 0, 0, 0);
+        TilePixels__Copy256(this->canvasPixels, 36, TILE_SIZE * startX, TILE_SIZE * startY, TILE_SIZE * width, TILE_SIZE * height, pixels, width, 0, 0, 0);
     }
     else
     {
-        BackgroundUnknown__Func_204CB40(this->canvasPixels, this->blitImageWidth, TILE_SIZE * startX, TILE_SIZE * startY, TILE_SIZE * width, TILE_SIZE * height, pixels, width, 0,
+        TilePixels__Copy256(this->canvasPixels, this->blitImageWidth, TILE_SIZE * startX, TILE_SIZE * startY, TILE_SIZE * width, TILE_SIZE * height, pixels, width, 0,
                                         0, 0);
     }
 }
@@ -1510,7 +1556,7 @@ void CViMapBack::DrawIslandBackgrounds(s16 x, s16 y)
         deformStart = 96 - background1PosY;
         value += FX32_TO_WHOLE(this->rippleDeform);
 
-        FontDMAControl__Func_2051CD8(&this->fontDmaControl, 0, deformStart, value);
+        FontDMAControl__SetScrollX(&this->fontDmaControl, 0, deformStart, value);
     }
     else
     {
@@ -1585,7 +1631,7 @@ void CViMapBack::LoadImagePixelsOntoCanvas(u16 id)
     }
 
     this->LoadImagePixelsFile(id);
-    BackgroundUnknown__Func_204CB98(this->vmcFile.GetPixels(), width, 0, 0, TILE_SIZE * width, TILE_SIZE * height, this->canvasPixels, 36, TILE_SIZE * startX, TILE_SIZE * startY,
+    TilePixels__CopyTransparent256(this->vmcFile.GetPixels(), width, 0, 0, TILE_SIZE * width, TILE_SIZE * height, this->canvasPixels, 36, TILE_SIZE * startX, TILE_SIZE * startY,
                                     0);
     this->ReleaseImageFile();
 
@@ -1654,7 +1700,7 @@ NONMATCH_FUNC void CViMapBack::BlitImageToCanvas(u16 id, u16 startX, u16 startY,
     }
     this->LoadImagePixelsFile(id);
 
-    BackgroundUnknown__Func_204CB98(this->vmcFile.GetPixels(), imageTileWidth, TILE_SIZE * newTileStartX, TILE_SIZE * newTileStartY, TILE_SIZE * newTileWidth,
+    TilePixels__CopyTransparent256(this->vmcFile.GetPixels(), imageTileWidth, TILE_SIZE * newTileStartX, TILE_SIZE * newTileStartY, TILE_SIZE * newTileWidth,
                                     TILE_SIZE * newTileHeight, this->canvasPixels, width, TILE_SIZE * newSizeX2, TILE_SIZE * newSizeY2, 0);
 
     this->ReleaseImageFile();
@@ -1793,7 +1839,7 @@ _02162AE4:
 	mov r6, #0
 	str r4, [sp, #0x14]
 	str r6, [sp, #0x18]
-	bl BackgroundUnknown__Func_204CB98
+	bl TilePixels__CopyTransparent256
 	mov r0, r10
 	bl _ZN10CViMapBack16ReleaseImageFileEv
 	cmp r8, #0
@@ -1957,8 +2003,8 @@ void CViMapBack::SpriteDecorConfig1_Seagull(u16 timer, s16 *x, s16 *y, s16 *oamP
         speed = FLOAT_TO_FX32(1.5);
     }
 
-    *x            = Unknown2051334__Func_2051534(startX, endX, 128, timer, speed);
-    *y            = Unknown2051334__Func_2051534(startY, endY, 128, timer, speed);
+    *x            = InterpolateEased(startX, endX, 128, timer, speed);
+    *y            = InterpolateEased(startY, endY, 128, timer, speed);
     *oamPriority  = SPRITE_PRIORITY_2;
     *isInvisible  = FALSE;
     *useAltOffset = FALSE;

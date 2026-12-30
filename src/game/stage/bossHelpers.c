@@ -20,8 +20,13 @@ typedef struct BossHelpersRenderCallbackConfig_
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+static BossHelpersRenderCallbackConfig BossHelpers__RenderCallbackList[16];
+static u16 BossHelpers__RenderCallbackCount;
+#else
 NOT_DECOMPILED BossHelpersRenderCallbackConfig BossHelpers__RenderCallbackList[16];
 NOT_DECOMPILED u16 BossHelpers__RenderCallbackCount;
+#endif
 
 // --------------------
 // FUNCTIONS
@@ -241,8 +246,10 @@ NONMATCH_FUNC void BossHelpers__Model__Init(void *resMdl, const char *jointName,
 #ifdef NON_MATCHING
     BossHelpersRenderCallbackConfig *callback = &BossHelpers__RenderCallbackList[BossHelpers__RenderCallbackCount++];
 
+    u16 nodeDesc = BossHelpers__FindJointByName(resMdl, jointName);
+
     callback->resMdl   = resMdl;
-    callback->nodeDesc = BossHelpers__FindJointByName(resMdl, jointName);
+    callback->nodeDesc = nodeDesc;
     callback->mtxStore = matrixID;
     callback->func     = renderCallback;
     callback->userData = context;

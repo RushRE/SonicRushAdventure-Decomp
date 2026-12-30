@@ -9,7 +9,7 @@
 #include <game/input/padInput.h>
 #include <game/input/touchInput.h>
 #include <game/file/fileUnknown.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/graphics/background.h>
 #include <game/text/mpc.h>
 
@@ -100,10 +100,10 @@ void CViTalkMissionList::InitSprites()
     FontAnimator__LoadMPCFile(&this->fontAnimator, this->mpcFile);
 
     this->missionNumberPixels = HeapAllocHead(HEAP_USER, CVITALKMISSIONLIST_LIST_DIGIT_COUNT * sizeof(GXCharFmt16));
-    Unknown2056570__Init(&this->unknown, GRAPHICS_ENGINE_B, BACKGROUND_3, 0, PIXEL_TO_TILE(40), PIXEL_TO_TILE(24), PIXEL_TO_TILE(CVITALKMISSIONLIST_LIST_DIGIT_COUNT * 8),
+    TileCanvas__Init(&this->unknown, GRAPHICS_ENGINE_B, BACKGROUND_3, 0, PIXEL_TO_TILE(40), PIXEL_TO_TILE(24), PIXEL_TO_TILE(CVITALKMISSIONLIST_LIST_DIGIT_COUNT * 8),
                          PIXEL_TO_TILE(8), this->missionNumberPixels, 0, fontSize * sizeof(GXCharFmt16));
-    Unknown2056570__Func_2056688(&this->unknown, 1);
-    Unknown2056570__Func_205683C(&this->unknown);
+    TileCanvas__WriteMappings(&this->unknown, 1);
+    TileCanvas__Clear(&this->unknown);
 
     MIi_CpuCopy16(GetBackgroundPalette(HubControl::GetBackgroundFile(ARCHIVE_VI_BG_LZ7_FILE_VI_MS_NUMBER_BBG))->data, (u8 *)VRAM_DB_BG_PLTT + 0x20, 16 * sizeof(GXRgb));
 
@@ -224,7 +224,7 @@ void CViTalkMissionList::ReleaseGraphics()
     AnimatorSprite__Release(&this->aniMissionNumBackdrop);
     AnimatorSprite__Release(&this->aniMissionStatus);
 
-    Unknown2056570__Func_2056670(&this->unknown);
+    TileCanvas__Release(&this->unknown);
 
     HeapFree(HEAP_USER, this->missionNumberPixels);
 
@@ -274,7 +274,7 @@ void CViTalkMissionList::Main_ShowMissionSelectPrompt(void)
 
         work->DrawUpperMissionNumber(work->selection);
 
-        FontWindowAnimator__Func_20599B4(&work->fontWindowAnimator);
+        FontWindowAnimator__LoadGraphics(&work->fontWindowAnimator);
         FontAnimator__LoadMappingsFunc(&work->fontAnimator);
         FontAnimator__LoadPaletteFunc(&work->fontAnimator);
 
@@ -492,7 +492,7 @@ void CViTalkMissionList::DrawUpperMissionNumber(s32 selection)
     {
         if (selection == CVIEVTCMNLIST_SELECTION_NONE)
         {
-            Unknown2056570__Func_205683C(&this->unknown);
+            TileCanvas__Clear(&this->unknown);
         }
         else
         {
@@ -509,13 +509,13 @@ void CViTalkMissionList::DrawUpperMissionNumber(s32 selection)
             s32 digit2 = FX_ModS32(div, 10);
             s32 digit1 = FX_DivS32(div, 10);
 
-            u8 *dest = (u8 *)Unknown2056570__Func_2056834(&this->unknown);
+            u8 *dest = (u8 *)TileCanvas__GetPixels(&this->unknown);
             MI_CpuCopyFast(&pixels[sizeof(GXCharFmt16) * digit1], &dest[0 * sizeof(GXCharFmt16)], sizeof(GXCharFmt16));
             MI_CpuCopyFast(&pixels[sizeof(GXCharFmt16) * digit2], &dest[1 * sizeof(GXCharFmt16)], sizeof(GXCharFmt16));
             MI_CpuCopyFast(&pixels[sizeof(GXCharFmt16) * digit3], &dest[2 * sizeof(GXCharFmt16)], sizeof(GXCharFmt16));
         }
 
-        Unknown2056570__Func_2056B8C(&this->unknown);
+        TileCanvas__UploadAll(&this->unknown);
 
         if (selection == CVIEVTCMNLIST_SELECTION_NONE)
         {

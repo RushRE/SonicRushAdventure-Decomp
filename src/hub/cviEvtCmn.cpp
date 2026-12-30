@@ -908,8 +908,8 @@ s32 CViEvtCmnSelect::DialogState_SelectionActive()
     u16 offsetX = 8 * this->lineSize;
     FontWindowMWControl__SetPaletteAnim(&this->fontWindowMWControl, 0);
     FontWindowMWControl__SetPosition(&this->fontWindowMWControl, x, y);
-    FontWindowMWControl__SetOffset(&this->fontWindowMWControl, offsetX, 16);
-    FontWindowMWControl__CallWindowFunc2(&this->fontWindowMWControl);
+    FontWindowMWControl__SetSize(&this->fontWindowMWControl, offsetX, 16);
+    FontWindowMWControl__DrawSprites(&this->fontWindowMWControl);
 
     if (!buttonPressed)
     {
@@ -938,8 +938,8 @@ s32 CViEvtCmnSelect::DialogState_SelectionMade()
     u16 offsetX = 8 * this->lineSize;
     FontWindowMWControl__SetPaletteAnim(&this->fontWindowMWControl, 1);
     FontWindowMWControl__SetPosition(&this->fontWindowMWControl, x, y);
-    FontWindowMWControl__SetOffset(&this->fontWindowMWControl, offsetX, 16);
-    FontWindowMWControl__CallWindowFunc2(&this->fontWindowMWControl);
+    FontWindowMWControl__SetSize(&this->fontWindowMWControl, offsetX, 16);
+    FontWindowMWControl__DrawSprites(&this->fontWindowMWControl);
 
     if (this->timer >= 16)
         return CViEvtCmnSelect::DIALOGSTATE_CLOSING_WINDOW;
@@ -1188,7 +1188,7 @@ void CViEvtCmnAnnounce::InitDialogState_OpeningWindow()
 {
     FontWindowAnimator__InitAnimation(&this->fontWindowAnimator, 1, 8, 0, 0);
     FontWindowAnimator__StartAnimating(&this->fontWindowAnimator);
-    FontWindowAnimator__Func_20599B4(&this->fontWindowAnimator);
+    FontWindowAnimator__LoadGraphics(&this->fontWindowAnimator);
 
     GX_SetVisiblePlane(GX_GetVisiblePlane() | GX_PLANEMASK_BG2);
 
@@ -1255,7 +1255,7 @@ void CViEvtCmnAnnounce::InitDialogState_ClosingWindow()
 {
     FontWindowAnimator__InitAnimation(&this->fontWindowAnimator, 4, 8, 0, 0);
     FontWindowAnimator__StartAnimating(&this->fontWindowAnimator);
-    FontWindowAnimator__Func_20599B4(&this->fontWindowAnimator);
+    FontWindowAnimator__LoadGraphics(&this->fontWindowAnimator);
 
     FontAnimator__ClearPixels(&this->fontAnimator);
     FontAnimator__Draw(&this->fontAnimator);

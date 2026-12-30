@@ -102,9 +102,9 @@ typedef struct BossArenaUnknown4A8_
     s32 field_10;
     u8 backgroundID;
     s32 field_18;
-    s32 field_1C;
+    u32 palettePtr;
     s32 field_20;
-    s32 field_24;
+    u32 pixelsPtr;
     MappingsMode mappingsMode;
     u16 screenBaseA;
     u16 screenBaseBlock;

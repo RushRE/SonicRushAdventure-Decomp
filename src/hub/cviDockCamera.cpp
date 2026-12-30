@@ -7,7 +7,7 @@
 #include <game/graphics/drawState.h>
 #include <game/graphics/swapBuffer3D.h>
 #include <hub/hubConfig.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // --------------------
 // FUNCTIONS
@@ -160,7 +160,7 @@ void CViDockCamera::Process()
 
             duration          = 32 * this->lerpDuration;
             posProgress       = 32 * this->lerpTimer;
-            s32 angleProgress = Unknown2051334__Func_2051600(duration, posProgress, FLOAT_TO_FX32(2.0));
+            s32 angleProgress = GetEasedProgress(duration, posProgress, FLOAT_TO_FX32(2.0));
 
             if ((this->flags & CViDockCamera::FLAG_RETURN_TO_INITIAL) != 0)
             {
@@ -343,37 +343,37 @@ void CViDockCamera::HandleLerp(CViDockCamera::State *state1, CViDockCamera::Stat
     if (state1->camTarget.x == state2->camTarget.x)
         targetState->camTarget.x = state1->camTarget.x;
     else
-        targetState->camTarget.x = Unknown2051334__Func_20516B8(state1->camTarget.x, state2->camTarget.x, duration, posProgress);
+        targetState->camTarget.x = InterpolateLinear(state1->camTarget.x, state2->camTarget.x, duration, posProgress);
 
     if (state1->camTarget.y == state2->camTarget.y)
         targetState->camTarget.y = state1->camTarget.y;
     else
-        targetState->camTarget.y = Unknown2051334__Func_20516B8(state1->camTarget.y, state2->camTarget.y, duration, posProgress);
+        targetState->camTarget.y = InterpolateLinear(state1->camTarget.y, state2->camTarget.y, duration, posProgress);
 
     if (state1->camTarget.z == state2->camTarget.z)
         targetState->camTarget.z = state1->camTarget.z;
     else
-        targetState->camTarget.z = Unknown2051334__Func_20516B8(state1->camTarget.z, state2->camTarget.z, duration, posProgress);
+        targetState->camTarget.z = InterpolateLinear(state1->camTarget.z, state2->camTarget.z, duration, posProgress);
 
     if (state1->camPosZ == state2->camPosZ)
         targetState->camPosZ = state1->camPosZ;
     else
-        targetState->camPosZ = Unknown2051334__Func_20516B8(state1->camPosZ, state2->camPosZ, duration, posProgress);
+        targetState->camPosZ = InterpolateLinear(state1->camPosZ, state2->camPosZ, duration, posProgress);
 
     if (state1->angle1 == state2->angle1)
         targetState->angle1 = state1->angle1;
     else
-        targetState->angle1 = Unknown2051334__Func_20516B8(state1->angle1, state2->angle1, duration, angleProgress);
+        targetState->angle1 = InterpolateLinear(state1->angle1, state2->angle1, duration, angleProgress);
 
     if (state1->angle2 == state2->angle2)
         targetState->angle2 = state1->angle2;
     else
-        targetState->angle2 = Unknown2051334__Func_20516B8(state1->angle2, state2->angle2, duration, angleProgress);
+        targetState->angle2 = InterpolateLinear(state1->angle2, state2->angle2, duration, angleProgress);
 
     if (state1->fov == state2->fov)
         targetState->fov = state1->fov;
     else
-        targetState->fov = Unknown2051334__Func_20516B8(state1->fov, state2->fov, duration, posProgress);
+        targetState->fov = InterpolateLinear(state1->fov, state2->fov, duration, posProgress);
 }
 
 void CViDockCamera::ApplyBounds(CViDockCamera::State *state)

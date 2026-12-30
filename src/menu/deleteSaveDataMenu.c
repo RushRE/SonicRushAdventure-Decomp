@@ -355,7 +355,7 @@ void DeleteSaveDataMenu_State_FadeIn(DeleteSaveDataMenu *work)
     {
         FontWindowAnimator__InitAnimation(&work->fontWindowAnimatorMain, 1, 8, 0, 0);
         FontWindowAnimator__StartAnimating(&work->fontWindowAnimatorMain);
-        FontWindowAnimator__Func_20599B4(&work->fontWindowAnimatorMain);
+        FontWindowAnimator__LoadGraphics(&work->fontWindowAnimatorMain);
 
         work->timer = 0;
         work->state = DeleteSaveDataMenu_State_OpenWindow;
@@ -644,7 +644,7 @@ void DeleteSaveDataMenu_StateSelect_Init(DeleteSaveDataMenu *work)
                               GRAPHICS_ENGINE_A, BACKGROUND_2, PALETTE_ROW_2, 512, 0);
     FontWindowAnimator__InitAnimation(&work->fntWindowSelection, 1, 8, 0, 0);
     FontWindowAnimator__StartAnimating(&work->fntWindowSelection);
-    FontWindowAnimator__Func_20599B4(&work->fntWindowSelection);
+    FontWindowAnimator__LoadGraphics(&work->fntWindowSelection);
 
     work->stateSelect = DeleteSaveDataMenu_StateSelect_ShowWindow;
 }
@@ -704,7 +704,7 @@ void DeleteSaveDataMenu_StateSelect_Selecting(DeleteSaveDataMenu *work)
 
     FontAnimator__Draw(&work->aniFontSelection);
     FontWindowMWControl__Draw(&work->fontMWControl);
-    FontWindowMWControl__CallWindowFunc2(&work->fontMWControl);
+    FontWindowMWControl__DrawSprites(&work->fontMWControl);
 
     work->aniCursor.pos.x = 40;
     work->aniCursor.pos.y = 120;
@@ -735,7 +735,7 @@ void DeleteSaveDataMenu_StateSelect_Selecting(DeleteSaveDataMenu *work)
 void DeleteSaveDataMenu_StateSelect_MadeSelection(DeleteSaveDataMenu *work)
 {
     FontWindowMWControl__Draw(&work->fontMWControl);
-    FontWindowMWControl__CallWindowFunc2(&work->fontMWControl);
+    FontWindowMWControl__DrawSprites(&work->fontMWControl);
     work->timer++;
 
     FontAnimator__ClearPixels(&work->aniFontSelection);

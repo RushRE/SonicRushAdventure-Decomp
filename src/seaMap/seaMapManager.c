@@ -41,7 +41,7 @@ struct SeaMapManager__StaticVars
     Task *singleton;
     void *archiveCH;
     s32 field_8;
-    s32 field_C;
+    BOOL isSailing;
     void *archiveSeaMap;
 };
 
@@ -51,10 +51,20 @@ struct SeaMapManager__StaticVars
 
 static struct SeaMapManager__StaticVars SeaMapManager__sVars;
 
+#ifdef NON_MATCHING
+const fx32 SeaMapManager__ZoomOutScaleTable[SEAMAP_ZOOM_COUNT] = { 0x1000, 0x0800, 0x0555 };
+const fx32 SeaMapManager__ZoomInScaleTable[SEAMAP_ZOOM_COUNT] = { 0x1000, 0x2000, 0x3000 };
+const u32 _0210FB34[] = { 0, 0, 0 };
+const u32 SeaMapManager__pixelExpandTable[] = {
+    0x0000, 0x00FF, 0xFF00, 0xFFFF, 0xFF0000, 0xFF00FF, 0xFFFF00, 0xFFFFFF, 0xFF000000, 0xFF0000FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFF0000, 0xFFFF00FF,
+    0xFFFFFF00, 0xFFFFFFFF,
+};
+#else
 NOT_DECOMPILED const fx32 SeaMapManager__ZoomOutScaleTable[SEAMAP_ZOOM_COUNT];
 NOT_DECOMPILED const fx32 SeaMapManager__ZoomInScaleTable[SEAMAP_ZOOM_COUNT];
 NOT_DECOMPILED const u32 _0210FB34[];
-NOT_DECOMPILED const u32 dword_210FB40[];
+NOT_DECOMPILED const u32 SeaMapManager__pixelExpandTable[];
+#endif
 
 // FORCE_INCLUDE_ARRAY(u16, sSeaMapManagerUnknown, 6, {0x600, 0x240, 0x300, 0x120, 0x200, 0xC0})
 
@@ -82,8 +92,8 @@ void SeaMapManager__Create(BOOL useEngineB, ShipType shipType, BOOL isSailing)
     SeaMapManager *work = TaskGetWork(SeaMapManager__sVars.singleton, SeaMapManager);
     TaskInitWork16(work);
 
-    work->unknownPtr = HeapAllocHead(HEAP_USER, sizeof(SeaMapManagerUnknown));
-    MI_CpuClear16(work->unknownPtr, sizeof(SeaMapManagerUnknown));
+    work->unknownPtr = HeapAllocHead(HEAP_USER, sizeof(SeaMapManagerRoute));
+    MI_CpuClear16(work->unknownPtr, sizeof(SeaMapManagerRoute));
 
     work->useEngineB = useEngineB;
     work->zoomLevel  = 0;
@@ -185,7 +195,7 @@ void SeaMapManager__Draw(SeaMapManager *work)
         SeaMapManager__Draw_MapSea(work);
 
     if ((work->drawFlags & SEAMAPMANAGER_DRAWFLAG_UNKNOWN) != 0)
-        SeaMapManager__Draw_Unknown(work);
+        SeaMapManager__Draw_Route(work);
 }
 
 void SeaMapManager__Draw_MapMask(SeaMapManager *work)
@@ -218,16 +228,16 @@ void SeaMapManager__Draw_MapSea(SeaMapManager *work)
     DrawBackground(&work->backgrounds.mapSea);
 }
 
-void SeaMapManager__Draw_Unknown(SeaMapManager *work)
+void SeaMapManager__Draw_Route(SeaMapManager *work)
 {
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     fx32 zoomScale = SeaMapManager__GetZoomOutScale();
 
     u16 y;
     u16 x;
     SeaMapManager__Func_2043B28(MultiplyFX(zoomScale, work->position.x), MultiplyFX(zoomScale, work->position.y), &x, &y);
-    SeaMapManager__Func_2044F24(x, y);
+    SeaMapManager__ExpandRoutePixels(x, y);
 
     DC_StoreRange(unknown->pixelBuffer, sizeof(unknown->pixelBuffer));
 
@@ -430,10 +440,198 @@ void SeaMapManager__SetSaveFlag(SeaMapManagerSaveFlag id, BOOL state)
     SeaMapManager__SetSaveFlag_(chartFlags, id, state);
 }
 
+// --------------------
+// INLINE FUNCTIONS
+// --------------------
+
+#ifdef NON_MATCHING
+// A cell of the map that is still under the clouds
+RUSH_INLINE BOOL IsCellUndiscovered(SeaMapManagerMapLayout *map, u16 x, u16 y)
+{
+    return (map->layout[y][x >> 5] & (1 << (x & 0x1F))) != 0;
+}
+
+// Whether something is left to discover in a square of cells, which is a tile of the farther zooms
+RUSH_INLINE BOOL IsSquareUndiscovered(SeaMapManagerMapLayout *map, u16 left, u16 top, s32 size)
+{
+    BOOL undiscovered = FALSE;
+
+    for (s32 y = 0; y < size; y++)
+    {
+        for (s32 x = 0; x < size; x++)
+        {
+            s32 cellX = left + x;
+            undiscovered |= (map->layout[top + y][cellX >> 5] & (1 << (cellX & 0x1F))) != 0;
+        }
+    }
+
+    return undiscovered;
+}
+
+// The tiles of the clouds, in the file itself
+RUSH_INLINE u16 *GetMapMaskMappings(SeaMapZoomLevel zoomLevel)
+{
+    return (u16 *)GetBackgroundMappings(SeaMapManager__GetWork()->assets.mapMask[zoomLevel])->data;
+}
+
+RUSH_INLINE void SetRoutePixel(u8 *bitmap, u32 x, u32 y)
+{
+    bitmap[y * SEAMAP_ROUTE_STRIDE + (x >> 3)] |= 1 << (x & 7);
+}
+
+// Moves the start of the rows an edge goes through to the edge. The rows go from 'row' to the one of 'to'
+RUSH_INLINE void SetEdgeRowStart(Vec2Fx32 *from, Vec2Fx32 *to, Vec2Fx32 *left, s32 rowOffset, u16 *rowStart)
+{
+    fx32 fromX = from->x;
+    fx32 fromY = from->y;
+    fx32 toX   = to->x;
+    fx32 toY   = to->y;
+
+    s32 row    = FX32_TO_WHOLE(fromY);
+    s32 lastRow = FX32_TO_WHOLE(toY);
+    s32 leftX  = FX32_TO_WHOLE(left == from ? fromX : toX);
+
+    if (lastRow < 0)
+        return;
+
+    if (row == lastRow)
+    {
+        if (row < SEAMAP_ROUTE_HEIGHT)
+        {
+            if (leftX < 0)
+                rowStart[row] = 0;
+            else if (leftX < SEAMAP_ROUTE_WIDTH)
+                rowStart[row] = leftX;
+        }
+        return;
+    }
+
+    fx32 slope = FX_Div(fromX - toX, fromY - toY);
+
+    row += rowOffset;
+    if (row < 0)
+        row = 0;
+
+    for (fx32 y = FX32_FROM_WHOLE(row); row <= lastRow && row < SEAMAP_ROUTE_HEIGHT; y += FLOAT_TO_FX32(1.0), row++)
+    {
+        fx32 x = from->x + MultiplyFX(y - from->y, slope);
+
+        if (x < 0)
+            rowStart[row] = 0;
+        else if (x < FX32_FROM_WHOLE(SEAMAP_ROUTE_WIDTH))
+            rowStart[row] = FX32_TO_WHOLE(x);
+    }
+}
+
+// The same for the end of the rows
+RUSH_INLINE void SetEdgeRowEnd(Vec2Fx32 *from, Vec2Fx32 *to, Vec2Fx32 *right, s32 rowOffset, u16 *rowEnd)
+{
+    fx32 fromX = from->x;
+    fx32 fromY = from->y;
+    fx32 toX   = to->x;
+    fx32 toY   = to->y;
+
+    s32 row    = FX32_TO_WHOLE(fromY);
+    s32 lastRow = FX32_TO_WHOLE(toY);
+    s32 rightX = FX32_TO_WHOLE(right == from ? fromX : toX);
+
+    if (lastRow < 0)
+        return;
+
+    if (row == lastRow)
+    {
+        if (row < SEAMAP_ROUTE_HEIGHT)
+        {
+            if (rightX >= SEAMAP_ROUTE_WIDTH)
+                rowEnd[row] = SEAMAP_ROUTE_WIDTH - 1;
+            else if (rightX >= 0)
+                rowEnd[row] = rightX;
+        }
+        return;
+    }
+
+    fx32 slope = FX_Div(fromX - toX, fromY - toY);
+
+    row += rowOffset;
+    if (row < 0)
+        row = 0;
+
+    for (fx32 y = FX32_FROM_WHOLE(row); row <= lastRow && row < SEAMAP_ROUTE_HEIGHT; y += FLOAT_TO_FX32(1.0), row++)
+    {
+        fx32 x = from->x + MultiplyFX(y - from->y, slope);
+
+        if (x >= FX32_FROM_WHOLE(SEAMAP_ROUTE_WIDTH))
+            rowEnd[row] = SEAMAP_ROUTE_WIDTH - 1;
+        else if (x >= 0)
+            rowEnd[row] = FX32_TO_WHOLE(x);
+    }
+}
+
+// Sets a row of a circle, if it is in the map
+RUSH_INLINE void SetCircleRow(u16 *rowStart, u16 *rowEnd, s32 row, s32 left, s32 right)
+{
+    if (row < 0 || row >= SEAMAP_ROUTE_HEIGHT)
+        return;
+
+    if (left < 0)
+        left = 0;
+    if (right >= SEAMAP_ROUTE_WIDTH)
+        right = SEAMAP_ROUTE_WIDTH - 1;
+
+    rowStart[row] = left;
+    rowEnd[row]   = right;
+}
+#endif
+
+// Takes the clouds off what is discovered, in the three zooms. A tile of the second one is 2x2 cells of the map, and
+// of the third one 3x3: they go away when all of it is discovered. While sailing only the first one is used.
 NONMATCH_FUNC void SeaMapManager__LoadMapBackground(void)
 {
 #ifdef NON_MATCHING
+    u16 *mappings = GetMapMaskMappings(SEAMAP_ZOOM_NEAREST);
+    u16 *tile     = mappings;
+    for (u16 y = 0; y < SEAMAP_HEIGHT; y++)
+    {
+        for (u16 x = 0; x < SEAMAP_WIDTH; x++)
+        {
+            if (SeaMapManager__GetMapPixel(x, y) == SEAMAPMANAGER_PIXEL_DISCOVERED)
+                *tile = 0;
+            tile++;
+        }
+    }
+    DC_StoreRange(mappings, SEAMAP_WIDTH * SEAMAP_HEIGHT * sizeof(u16));
 
+    if (SeaMapManager__sVars.isSailing)
+        return;
+
+    mappings = GetMapMaskMappings(SEAMAP_ZOOM_MIDDLE);
+    tile     = mappings;
+    for (u16 y = 0; y < SEAMAP_HEIGHT; y += 2)
+    {
+        for (u16 x = 0; x < SEAMAP_WIDTH; x += 2)
+        {
+            if (!IsSquareUndiscovered(SeaMapManager__GetSaveMap(), x, y, 2))
+                *tile = 0;
+            tile++;
+        }
+    }
+    DC_StoreRange(mappings, (SEAMAP_WIDTH / 2) * (SEAMAP_HEIGHT / 2) * sizeof(u16));
+
+    mappings = GetMapMaskMappings(SEAMAP_ZOOM_FARTHEST);
+    tile     = mappings;
+    for (u16 y = 0; y < SEAMAP_HEIGHT; y += 3)
+    {
+        for (u16 x = 0; x < SEAMAP_WIDTH; x += 3)
+        {
+            SeaMapManagerMapLayout *map = SeaMapManager__GetSaveMap();
+            u16 left                    = 3 * FX_DivS32(x, 3);
+            u16 top                     = 3 * FX_DivS32(y, 3);
+            if (!IsSquareUndiscovered(map, left, top, 3))
+                *tile = 0;
+            tile++;
+        }
+    }
+    DC_StoreRange(mappings, (SEAMAP_WIDTH / 3) * (SEAMAP_HEIGHT / 3) * sizeof(u16));
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -622,10 +820,45 @@ SeaMapManagerMapPixel SeaMapManager__GetMapPixel(u16 x, u16 y)
     return map->layout[y][x >> 5] & (1 << (x & 0x1F));
 }
 
+// Discovers a cell of the map, in the save and in the clouds of the three zooms.
 NONMATCH_FUNC void SeaMapManager__DiscoverMap_Pixel(s32 x, s32 y)
 {
 #ifdef NON_MATCHING
+    if ((u32)x >= SEAMAP_WIDTH || (u32)y >= SEAMAP_HEIGHT)
+        return;
 
+    SeaMapManagerMapLayout *map = SeaMapManager__GetSaveMap();
+    if ((map->layout[y][x >> 5] & (1 << (x & 0x1F))) == 0)
+        return;
+    map->layout[y][x >> 5] &= ~(1 << (x & 0x1F));
+
+    u16 *tile = &GetMapMaskMappings(SEAMAP_ZOOM_NEAREST)[y * SEAMAP_WIDTH + x];
+    *tile     = 0;
+    DC_StoreRange(tile, sizeof(*tile));
+
+    if (SeaMapManager__sVars.isSailing)
+        return;
+
+    if (!IsSquareUndiscovered(SeaMapManager__GetSaveMap(), x & ~1, y & ~1, 2))
+    {
+        tile  = &GetMapMaskMappings(SEAMAP_ZOOM_MIDDLE)[(y >> 1) * (SEAMAP_WIDTH / 2) + (x >> 1)];
+        *tile = 0;
+        DC_StoreRange(tile, sizeof(*tile));
+    }
+
+    map      = SeaMapManager__GetSaveMap();
+    u16 left = 3 * FX_DivS32(x, 3);
+    u16 top  = 3 * FX_DivS32(y, 3);
+    if (!IsSquareUndiscovered(map, left, top, 3))
+    {
+        u16 *mappings = GetMapMaskMappings(SEAMAP_ZOOM_FARTHEST);
+        s32 tileX     = FX_DivS32(x, 3);
+        s32 tileY     = FX_DivS32(y, 3);
+
+        tile  = &mappings[tileX + tileY * (SEAMAP_WIDTH / 3)];
+        *tile = 0;
+        DC_StoreRange(tile, sizeof(*tile));
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -807,10 +1040,58 @@ void SeaMapManager__DiscoverMap_Rect(u16 left, u16 top, u16 right, u16 bottom)
     }
 }
 
+// Discovers an ellipse of the map: a circle of radius 'radiusY', by midpoints, whose rows are stretched.
 NONMATCH_FUNC void SeaMapManager__DiscoverMap_Ellipse(u16 centerX, u16 centerY, u16 radiusX, u16 radiusY)
 {
 #ifdef NON_MATCHING
+    s32 radius = radiusY;
+    fx32 scale = FX_DivS32(FX32_FROM_WHOLE(radiusX), radius);
+    s32 extent = 0;
+    s32 width  = 0;
 
+    s16 x    = centerX + FX32_TO_WHOLE(scale * -radius);
+    s16 endX = centerX + FX32_TO_WHOLE(scale * radius);
+    s32 error = 2 - 2 * radius;
+    for (; x <= endX; x++)
+        SeaMapManager__DiscoverMap_Pixel((u16)x, centerY);
+
+    s32 bottom = centerY + radius;
+    SeaMapManager__DiscoverMap_Pixel(centerX, (u16)bottom);
+    SeaMapManager__DiscoverMap_Pixel(centerX, (u16)(centerY - radius));
+
+    s32 stepY = 2 * radius;
+    s32 stepX = 1;
+    while (TRUE)
+    {
+        if (error > -radius)
+        {
+            radius--;
+            stepY -= 2;
+            error += 1 - stepY;
+            bottom--;
+        }
+
+        if (error <= extent)
+        {
+            stepX += 2;
+            extent++;
+            width += scale;
+            error += stepX;
+        }
+
+        if (radius == 0)
+            break;
+
+        x            = centerX + FX32_TO_WHOLE(scale * -extent);
+        endX         = centerX + FX32_TO_WHOLE(width);
+        s16 topRow   = centerY - radius;
+        s16 bottomRow = bottom;
+        for (; x <= endX; x++)
+        {
+            SeaMapManager__DiscoverMap_Pixel((u16)x, (u16)bottomRow);
+            SeaMapManager__DiscoverMap_Pixel((u16)x, (u16)topRow);
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -952,7 +1233,7 @@ void SeaMapManager__ClearGlobalNodeList(void)
 void SeaMapManager__UpdateGlobalNodeList(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNodeList *localNodeList  = &unknown->nodeList;
     SeaMapManagerNodeList *globalNodeList = &GetGameState()->seaMapNodeList;
@@ -964,7 +1245,7 @@ void SeaMapManager__UpdateGlobalNodeList(void)
 void SeaMapManager__LoadNodeList(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNodeList *localNodeList  = &unknown->nodeList;
     SeaMapManagerNodeList *globalNodeList = &GetGameState()->seaMapNodeList;
@@ -1058,7 +1339,7 @@ void SeaMapManager__InitArchives(ShipType shipType, BOOL isSailing)
 
     GetCompressedFileFromBundle("/bb/ch.bb", seaMapFileID, &SeaMapManager__sVars.archiveSeaMap, TRUE, FALSE);
 
-    SeaMapManager__sVars.field_C = isSailing;
+    SeaMapManager__sVars.isSailing = isSailing;
 }
 
 void SeaMapManager__Release(void)
@@ -1478,10 +1759,23 @@ void SeaMapManager__State_2044DC8(SeaMapManager *work)
     // Nothing.
 }
 
-NONMATCH_FUNC void SeaMapManager__DrawNodeLine2(u16 x1, u16 y1, u16 x2, u16 y2, u16 type)
+// Draws a piece of the route.
+NONMATCH_FUNC void SeaMapManager__DrawRouteLine(u16 x1, u16 y1, u16 x2, u16 y2, u16 thickness)
 {
 #ifdef NON_MATCHING
+    SeaMapManager *work = SeaMapManager__GetWork();
 
+    if (x1 == x2 && y1 == y2)
+        return;
+
+    if (thickness == 0)
+        return;
+
+    SeaMapManagerRoute *route = work->unknownPtr;
+    if (thickness == 1)
+        SeaMapManager__DrawThinLine((u8 *)route->lineBitmap, x1, y1, x2, y2);
+    else
+        SeaMapManager__DrawThickLine((u8 *)route->lineBitmap, route->rowStart, route->rowEnd, x1, y1, x2, y2, thickness);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1527,10 +1821,32 @@ _02044E30:
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__DrawNodeLine(s32 x, s32 y, u32 a3)
+// Draws a point where two pieces of the route meet: a circle, or a pixel if it has no diameter.
+NONMATCH_FUNC void SeaMapManager__DrawRoutePoint(s32 x, s32 y, u32 diameter)
 {
 #ifdef NON_MATCHING
+    SeaMapManager *work = SeaMapManager__GetWork();
 
+    if (diameter == 0)
+    {
+        u8 *row = (u8 *)work->unknownPtr->lineBitmap + y * SEAMAP_ROUTE_STRIDE;
+        row[x >> 3] |= 1 << (x & 7);
+        return;
+    }
+
+    SeaMapManager__ResetRowSpans(work->unknownPtr->rowStart, work->unknownPtr->rowEnd);
+    SeaMapManager__GetCircleRowSpans(x, y, diameter, work->unknownPtr->rowStart, work->unknownPtr->rowEnd);
+
+    s32 radius = (s32)(diameter + 1) >> 1;
+    s32 row    = y - radius;
+    if (row < 0)
+        row = 0;
+    s32 endRow = y + radius + 1;
+    if (endRow > SEAMAP_ROUTE_HEIGHT)
+        endRow = SEAMAP_ROUTE_HEIGHT;
+
+    SeaMapManagerRoute *route = work->unknownPtr;
+    SeaMapManager__FillRowSpans((u8 *)route->lineBitmap, route->rowStart, route->rowEnd, (u16)row, (u16)endRow);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1555,7 +1871,7 @@ _02044EA4:
 	add r1, r0, #0x1e40
 	add r0, r0, #0x9c00
 	add r1, r1, #0x8000
-	bl SeaMapManager__ResetPtr1Ptr2
+	bl SeaMapManager__ResetRowSpans
 	ldr r3, [r4, #0x138]
 	mov r0, r7
 	add r1, r3, #0x1e40
@@ -1564,7 +1880,7 @@ _02044EA4:
 	mov r2, r5
 	add r3, r3, #0x9c00
 	str r7, [sp]
-	bl SeaMapManager__Func_2045A58
+	bl SeaMapManager__GetCircleRowSpans
 	add r0, r5, #1
 	subs r3, r6, r0, asr #1
 	add r0, r6, r0, asr #1
@@ -1581,17 +1897,42 @@ _02044EA4:
 	add r2, r2, #0x8000
 	mov r3, r3, lsr #0x10
 	str r4, [sp]
-	bl SeaMapManager__Func_2045128
+	bl SeaMapManager__FillRowSpans
 	ldmia sp!, {r3, r4, r5, r6, r7, pc}
 
 // clang-format on
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_2044F24(u16 x, u16 y)
+// Makes the pixels of the part of the route that is seen, from the given one, in the format of a sprite's: each bit is
+// a byte with 0 or 0xFF.
+NONMATCH_FUNC void SeaMapManager__ExpandRoutePixels(u16 x, u16 y)
 {
 #ifdef NON_MATCHING
+    SeaMapManagerRoute *route = SeaMapManager__GetWork()->unknownPtr;
+    u32 *pixels               = (u32 *)route->pixelBuffer;
 
+    for (s32 row = 0; row < 96; row++)
+    {
+        u8 *bitmap = (u8 *)route->lineBitmap + (u16)(y + row) * SEAMAP_ROUTE_STRIDE;
+
+        for (s32 column = 0; column < 128; column += 32)
+        {
+            u16 firstPixel = x + column;
+            u8 *bytes      = &bitmap[firstPixel >> 3];
+            u32 shift      = firstPixel & 7;
+
+            u32 bits = (bytes[0] >> shift) | (bytes[1] << (8 - shift)) | (bytes[2] << (16 - shift)) | (bytes[3] << (24 - shift));
+            if (shift != 0)
+                bits |= bytes[4] << (32 - shift);
+
+            for (s32 i = 0; i < 8; i++)
+            {
+                *pixels++ = SeaMapManager__pixelExpandTable[bits & 0xF];
+                bits >>= 4;
+            }
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1609,7 +1950,7 @@ _02044F44:
 	mov r0, #0x60
 	mla r0, r6, r0, r1
 	mov r2, #0
-	ldr r7, =dword_210FB40
+	ldr r7, =SeaMapManager__pixelExpandTable
 	b _02045034
 _02044F64:
 	add r6, r5, r2
@@ -1677,20 +2018,23 @@ _02045040:
 #endif
 }
 
-void SeaMapManager__ClearUnknownPtr(void)
+void SeaMapManager__ClearRoutePixels(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
-    MI_CpuClear32(unknown->field_0, sizeof(unknown->field_0));
+    MI_CpuClear32(unknown->lineBitmap, sizeof(unknown->lineBitmap));
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_204506C(Vec2Fx32 *a1, MtxFx22 *mtx, Vec2Fx32 *a3, Vec2Fx32 *a4)
+// Turns and scales a corner, and moves it to its place.
+NONMATCH_FUNC void SeaMapManager__TransformCorner(Vec2Fx32 *corner, MtxFx22 *mtx, Vec2Fx32 *origin, Vec2Fx32 *result)
 {
     // https://decomp.me/scratch/Cf2Ak -> 80.42%
 #ifdef NON_MATCHING
-    a4->x = MultiplyFX(a1->x, mtx->_00) + MultiplyFX(a1->y, mtx->_01) + a3->x;
-    a4->y = MultiplyFX(a1->x, mtx->_10) + MultiplyFX(a1->y, mtx->_11) + a3->y;
+    fx32 x = corner->x; // the result can be the corner itself
+
+    result->x = MultiplyFX(x, mtx->_00) + MultiplyFX(corner->y, mtx->_10) + origin->x;
+    result->y = MultiplyFX(x, mtx->_01) + MultiplyFX(corner->y, mtx->_11) + origin->y;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1734,16 +2078,21 @@ NONMATCH_FUNC void SeaMapManager__Func_204506C(Vec2Fx32 *a1, MtxFx22 *mtx, Vec2F
 #endif
 }
 
-void SeaMapManager__ResetPtr1Ptr2(void *ptr1, void *ptr2)
+void SeaMapManager__ResetRowSpans(void *rowStart, void *rowEnd)
 {
-    MI_CpuFill16(ptr1, 0x300, 0x240);
-    MI_CpuClear16(ptr2, 0x240);
+    MI_CpuFill16(rowStart, SEAMAP_ROUTE_WIDTH, SEAMAP_ROUTE_HEIGHT * sizeof(u16));
+    MI_CpuClear16(rowEnd, SEAMAP_ROUTE_HEIGHT * sizeof(u16));
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_2045128(u8 *a1, u16 *ptr1, u16 *ptr2, u32 pos, u32 size)
+// Sets the pixels from the start to the end of each row.
+NONMATCH_FUNC void SeaMapManager__FillRowSpans(u8 *bitmap, u16 *rowStart, u16 *rowEnd, u32 row, u32 endRow)
 {
 #ifdef NON_MATCHING
-
+    for (; row < endRow; row = (u16)(row + 1))
+    {
+        for (u16 x = rowStart[row]; x <= rowEnd[row]; x++)
+            SetRoutePixel(bitmap, x, row);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -1785,10 +2134,35 @@ _02045184:
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_20451A4(Vec2Fx32 *a1, Vec2Fx32 *a2, Vec2Fx32 *a3, Vec2Fx32 *a4, u32 *a5, u32 *a6, s32 a7)
+// The four corners of a line with thickness: a square of side 1, turned and stretched. Returns the line's angle.
+NONMATCH_FUNC u32 SeaMapManager__GetLineCorners(Vec2Fx32 *corner1, Vec2Fx32 *corner2, Vec2Fx32 *corner3, Vec2Fx32 *corner4, Vec2Fx32 *start, Vec2Fx32 *end, fx32 thickness)
 {
 #ifdef NON_MATCHING
+    corner1->x = FLOAT_TO_FX32(0.0);
+    corner1->y = -FLOAT_TO_FX32(0.5);
+    corner2->x = FLOAT_TO_FX32(0.0);
+    corner2->y = FLOAT_TO_FX32(0.5);
+    corner3->x = FLOAT_TO_FX32(1.0);
+    corner3->y = FLOAT_TO_FX32(0.5);
+    corner4->x = FLOAT_TO_FX32(1.0);
+    corner4->y = -FLOAT_TO_FX32(0.5);
 
+    u32 angle = FX_Atan2Idx(end->y - start->y, end->x - start->x);
+
+    MtxFx22 mtx;
+    MTX_Rot22(&mtx, SinFX((u16)angle), CosFX((u16)angle));
+
+    fx32 distanceX = end->x - start->x;
+    fx32 distanceY = end->y - start->y;
+    fx32 length    = FX_Sqrt(MultiplyFX(distanceX, distanceX) + MultiplyFX(distanceY, distanceY));
+    MTX_ScaleApply22(&mtx, &mtx, length, thickness);
+
+    SeaMapManager__TransformCorner(corner1, &mtx, start, corner1);
+    SeaMapManager__TransformCorner(corner2, &mtx, start, corner2);
+    SeaMapManager__TransformCorner(corner3, &mtx, start, corner3);
+    SeaMapManager__TransformCorner(corner4, &mtx, start, corner4);
+
+    return angle;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, lr}
@@ -1854,22 +2228,22 @@ NONMATCH_FUNC void SeaMapManager__Func_20451A4(Vec2Fx32 *a1, Vec2Fx32 *a2, Vec2F
 	mov r3, r8
 	add r1, sp, #0
 	mov r2, r4
-	bl SeaMapManager__Func_204506C
+	bl SeaMapManager__TransformCorner
 	mov r0, r7
 	mov r3, r7
 	add r1, sp, #0
 	mov r2, r4
-	bl SeaMapManager__Func_204506C
+	bl SeaMapManager__TransformCorner
 	mov r0, r6
 	mov r3, r6
 	add r1, sp, #0
 	mov r2, r4
-	bl SeaMapManager__Func_204506C
+	bl SeaMapManager__TransformCorner
 	mov r2, r4
 	mov r0, r5
 	mov r3, r5
 	add r1, sp, #0
-	bl SeaMapManager__Func_204506C
+	bl SeaMapManager__TransformCorner
 	mov r0, r9
 	add sp, sp, #0x10
 	ldmia sp!, {r4, r5, r6, r7, r8, r9, r10, pc}
@@ -1878,10 +2252,38 @@ NONMATCH_FUNC void SeaMapManager__Func_20451A4(Vec2Fx32 *a1, Vec2Fx32 *a2, Vec2F
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_20452F0(s32 a1, s32 a2, s32 a3, s32 a4, u32 a5, u32 *a6, u32 *a7, u32 *a8, u32 *a9)
+// Which corner is at each end of the screen, by the quarter of the turn the line is in.
+NONMATCH_FUNC void SeaMapManager__SortLineCorners(Vec2Fx32 *corner1, Vec2Fx32 *corner2, Vec2Fx32 *corner3, Vec2Fx32 *corner4, u32 angle, Vec2Fx32 **top, Vec2Fx32 **bottom, Vec2Fx32 **left, Vec2Fx32 **right)
 {
 #ifdef NON_MATCHING
-
+    if (angle < FLOAT_DEG_TO_IDX(90.0))
+    {
+        *top    = corner1;
+        *bottom = corner3;
+        *left   = corner2;
+        *right  = corner4;
+    }
+    else if (angle < FLOAT_DEG_TO_IDX(180.0))
+    {
+        *top    = corner2;
+        *bottom = corner4;
+        *left   = corner3;
+        *right  = corner1;
+    }
+    else if (angle < FLOAT_DEG_TO_IDX(270.0))
+    {
+        *top    = corner3;
+        *bottom = corner1;
+        *left   = corner4;
+        *right  = corner2;
+    }
+    else
+    {
+        *top    = corner4;
+        *bottom = corner2;
+        *left   = corner1;
+        *right  = corner3;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -1928,10 +2330,14 @@ _0204536C:
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_2045380(u32 *a1, u32 *a2, s32 *a3, s32 *a4, s32 a5, s32 a6)
+// The rows of a line with thickness: its four edges, two for the start of the rows and two for the end.
+NONMATCH_FUNC void SeaMapManager__GetLineRowSpans(Vec2Fx32 *top, Vec2Fx32 *bottom, Vec2Fx32 *left, Vec2Fx32 *right, u16 *rowStart, u16 *rowEnd)
 {
 #ifdef NON_MATCHING
-
+    SetEdgeRowStart(top, left, left, 0, rowStart);
+    SetEdgeRowEnd(top, right, right, 0, rowEnd);
+    SetEdgeRowStart(left, bottom, left, 1, rowStart);
+    SetEdgeRowEnd(right, bottom, right, 1, rowEnd);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -2223,10 +2629,34 @@ _02045778:
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr2, u16 x1, u16 y1, u16 x2, u16 y2, u16 thickness)
+// Draws a line of the route with thickness.
+NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *bitmap, u16 *rowStart, u16 *rowEnd, u16 startX, u16 startY, u16 endX, u16 endY, u16 thickness)
 {
 #ifdef NON_MATCHING
+    Vec2Fx32 start, end;
+    Vec2Fx32 corner1, corner2, corner3, corner4;
+    Vec2Fx32 *top, *bottom, *left, *right;
 
+    start.x = FX32_FROM_WHOLE(startX);
+    start.y = FX32_FROM_WHOLE(startY);
+    end.x   = FX32_FROM_WHOLE(endX);
+    end.y   = FX32_FROM_WHOLE(endY);
+
+    u32 angle = SeaMapManager__GetLineCorners(&corner1, &corner2, &corner3, &corner4, &start, &end, FX32_FROM_WHOLE(thickness));
+    SeaMapManager__SortLineCorners(&corner1, &corner2, &corner3, &corner4, angle, &top, &bottom, &left, &right);
+
+    SeaMapManager__ResetRowSpans(rowStart, rowEnd);
+    SeaMapManager__GetLineRowSpans(top, bottom, left, right, rowStart, rowEnd);
+
+    s32 radius = (thickness + 1) >> 1;
+    s32 row    = FX32_TO_WHOLE(top->y) - radius;
+    if (row < 0)
+        row = 0;
+    s32 endRow = FX32_TO_WHOLE(bottom->y) + radius;
+    if (endRow > SEAMAP_ROUTE_HEIGHT)
+        endRow = SEAMAP_ROUTE_HEIGHT;
+
+    SeaMapManager__FillRowSpans(bitmap, rowStart, rowEnd, (u16)row, (u16)endRow);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, lr}
@@ -2256,7 +2686,7 @@ NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr
 	add r2, sp, #0x2c
 	add r3, sp, #0x24
 	str ip, [sp, #8]
-	bl SeaMapManager__Func_20451A4
+	bl SeaMapManager__GetLineCorners
 	str r0, [sp]
 	add r0, sp, #0x20
 	str r0, [sp, #4]
@@ -2270,17 +2700,17 @@ NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr
 	add r1, sp, #0x34
 	add r2, sp, #0x2c
 	add r3, sp, #0x24
-	bl SeaMapManager__Func_20452F0
+	bl SeaMapManager__SortLineCorners
 	mov r0, r5
 	mov r1, r4
-	bl SeaMapManager__ResetPtr1Ptr2
+	bl SeaMapManager__ResetRowSpans
 	str r5, [sp]
 	str r4, [sp, #4]
 	ldr r0, [sp, #0x20]
 	ldr r1, [sp, #0x1c]
 	ldr r2, [sp, #0x18]
 	ldr r3, [sp, #0x14]
-	bl SeaMapManager__Func_2045380
+	bl SeaMapManager__GetLineRowSpans
 	ldr r0, [sp, #0x20]
 	ldrh r1, [sp, #0x7c]
 	ldr r0, [r0, #4]
@@ -2302,7 +2732,7 @@ NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr
 	mov r1, r5
 	mov r3, r3, lsr #0x10
 	str ip, [sp]
-	bl SeaMapManager__Func_2045128
+	bl SeaMapManager__FillRowSpans
 	add sp, sp, #0x54
 	ldmia sp!, {r3, r4, r5, r6, r7, r8, pc}
 
@@ -2310,10 +2740,50 @@ NONMATCH_FUNC void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__DrawThinLine(u8 *pixels, u16 startX, u16 startY, u16 endX, u16 endY)
+// Draws a line of the route of one pixel, with Bresenham's algorithm. The first pixel isn't drawn.
+NONMATCH_FUNC void SeaMapManager__DrawThinLine(u8 *bitmap, u16 startX, u16 startY, u16 endX, u16 endY)
 {
 #ifdef NON_MATCHING
+    s16 distanceX = endX - startX;
+    s16 distanceY = endY - startY;
+    u16 lengthX   = MATH_ABS(distanceX);
+    u16 lengthY   = MATH_ABS(distanceY);
+    s32 stepX     = startX < endX ? 1 : -1;
+    s32 stepY     = startY < endY ? 1 : -1;
+    u16 x         = startX;
+    u16 y         = startY;
+    u16 error     = 0;
 
+    if (lengthX > lengthY)
+    {
+        u16 last = startX < endX ? endX : startX;
+        for (u16 i = (startX < endX ? startX : endX) + 1; i <= last; i++)
+        {
+            x += stepX;
+            error += lengthY;
+            if (error >= lengthX)
+            {
+                error -= lengthX;
+                y += stepY;
+            }
+            SetRoutePixel(bitmap, x, y);
+        }
+    }
+    else
+    {
+        u16 last = startY < endY ? endY : startY;
+        for (u16 i = (startY < endY ? startY : endY) + 1; i <= last; i++)
+        {
+            y += stepY;
+            error += lengthX;
+            if (error >= lengthY)
+            {
+                error -= lengthY;
+                x += stepX;
+            }
+            SetRoutePixel(bitmap, x, y);
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -2426,10 +2896,50 @@ _02045A28:
 #endif
 }
 
-NONMATCH_FUNC void SeaMapManager__Func_2045A58(s32 a1, s16 a2, u32 a3, s32 a4, s32 a5)
+// The rows of a circle, by midpoints. With an even diameter the center is between two pixels.
+NONMATCH_FUNC void SeaMapManager__GetCircleRowSpans(s32 x, s32 y, u32 diameter, u16 *rowStart, u16 *rowEnd)
 {
 #ifdef NON_MATCHING
+    u32 radius  = (diameter >> 1) + 1;
+    s32 bottomY = (u16)(y - 1); // the center for the rows below it
+    s32 topY    = bottomY;      // and above
+    s32 leftX   = x;            // and at its left
+    s32 rightX  = x;
 
+    s32 error = radius * 4 * (radius - 1) + 2 - diameter * diameter;
+    s32 stepY = 8 * (1 - radius);
+    s32 stepX = 4;
+
+    if ((diameter & 1) == 0)
+    {
+        leftX = (u16)(x + 1);
+        topY  = (u16)(bottomY + 1);
+    }
+
+    s32 extentY = radius;
+    s32 farX    = rightX + extentY;
+    s32 farY    = bottomY + extentY;
+    for (s32 extentX = 0; extentX <= extentY; extentX++)
+    {
+        if (error > 0)
+        {
+            farX--;
+            farY--;
+            extentY--;
+            error += stepY;
+            stepY += 8;
+        }
+
+        SetCircleRow(rowStart, rowEnd, bottomY, leftX - extentY, farX);
+        SetCircleRow(rowStart, rowEnd, farY, leftX - extentX, rightX);
+        SetCircleRow(rowStart, rowEnd, topY - extentX, leftX - extentY, farX);
+        SetCircleRow(rowStart, rowEnd, topY - extentY, leftX - extentX, rightX);
+
+        error += stepX;
+        stepX += 8;
+        bottomY++;
+        rightX++;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -2547,10 +3057,34 @@ _02045BD0:
 #endif
 }
 
+// Where the ship is when it has gone 'targetDistance' of the route: the position is in the units of the sea.
 NONMATCH_FUNC void SeaMapManager__Func_2045BF8(fx32 targetDistance, fx32 *x, fx32 *y)
 {
 #ifdef NON_MATCHING
+    SeaMapManagerRoute *route = SeaMapManager__GetWork()->unknownPtr;
+    SeaMapManagerNode *node   = (SeaMapManagerNode *)route->nodeList.nodes.headObject;
 
+    for (SeaMapManagerNode *next = node->link.nextObject; next != NULL; next = next->link.nextObject)
+    {
+        fx32 distance = SeaMapManagerNodeList_GetNodeDistance(next);
+
+        if (targetDistance <= distance)
+        {
+            fx16 progress = FX_Div(targetDistance, distance);
+
+            fx32 nodeX = FX32_FROM_WHOLE(node->position.x);
+            fx32 nodeY = FX32_FROM_WHOLE(node->position.y);
+            u16 mapX   = FX32_TO_WHOLE(nodeX + MultiplyFX(FX32_FROM_WHOLE(next->position.x) - nodeX, progress));
+            u16 mapY   = FX32_TO_WHOLE(nodeY + MultiplyFX(FX32_FROM_WHOLE(next->position.y) - nodeY, progress));
+            SeaMapManager__GetPosition2(mapX, mapY, x, y);
+            return;
+        }
+
+        targetDistance -= distance;
+        node = next;
+    }
+
+    SeaMapManager__GetPosition2(node->position.x, node->position.y, x, y);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -2628,7 +3162,7 @@ _02045CD0:
 fx32 SeaMapManager__AddNode(u16 x, u16 y)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNode *node = SeaMapManagerNodeList_AddNode(&unknown->nodeList);
     node->position.x        = x;
@@ -2639,7 +3173,7 @@ fx32 SeaMapManager__AddNode(u16 x, u16 y)
 u32 SeaMapManager__RemoveNode(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return SeaMapManagerNodeList_RemoveLastNode(&unknown->nodeList);
 }
@@ -2655,7 +3189,7 @@ void SeaMapManager__RemoveAllNodes(void)
 SeaMapManagerNode *SeaMapManager__GetStartNode(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return (SeaMapManagerNode *)unknown->nodeList.nodes.headObject;
 }
@@ -2663,7 +3197,7 @@ SeaMapManagerNode *SeaMapManager__GetStartNode(void)
 SeaMapManagerNode *SeaMapManager__GetEndNode(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return (SeaMapManagerNode *)unknown->nodeList.nodes.tailObject;
 }
@@ -2671,7 +3205,7 @@ SeaMapManagerNode *SeaMapManager__GetEndNode(void)
 SeaMapManagerNode *SeaMapManager__GetNextNode(SeaMapManagerNode *node)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return (SeaMapManagerNode *)NNS_FndGetNextListObject(&unknown->nodeList.nodes, node);
 }
@@ -2679,7 +3213,7 @@ SeaMapManagerNode *SeaMapManager__GetNextNode(SeaMapManagerNode *node)
 SeaMapManagerNode *SeaMapManager__GetPrevNode(SeaMapManagerNode *node)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return (SeaMapManagerNode *)NNS_FndGetPrevListObject(&unknown->nodeList.nodes, node);
 }
@@ -2687,7 +3221,7 @@ SeaMapManagerNode *SeaMapManager__GetPrevNode(SeaMapManagerNode *node)
 u32 SeaMapManager__GetNodeCount(void)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     return unknown->nodeList.nodes.numObjects;
 }
@@ -2697,7 +3231,7 @@ fx32 SeaMapManager__GetTotalDistance(void)
     fx32 totalDistance = 0;
 
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNode *curNode = (SeaMapManagerNode *)unknown->nodeList.nodes.headObject;
     while (curNode != NULL)
@@ -2712,7 +3246,7 @@ fx32 SeaMapManager__GetTotalDistance(void)
 void SeaMapManager__GetLastNodePosition(fx16 *x, fx16 *y)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNode *node = unknown->nodeList.nodes.tailObject;
     *x                      = node->position.x;
@@ -2722,7 +3256,7 @@ void SeaMapManager__GetLastNodePosition(fx16 *x, fx16 *y)
 void SeaMapManager__Func_2045E58(u32 nodeCount)
 {
     SeaMapManager *work           = SeaMapManager__GetWork();
-    SeaMapManagerUnknown *unknown = work->unknownPtr;
+    SeaMapManagerRoute *unknown = work->unknownPtr;
 
     SeaMapManagerNodeList_CompressNodeList(&unknown->nodeList, nodeCount);
 }

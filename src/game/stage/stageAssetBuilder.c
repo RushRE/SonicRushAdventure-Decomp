@@ -196,7 +196,9 @@ static GMS_GAMEDAT_LOAD_CONTEXT sLoadContext;
 
 OBS_DATA_WORK gBossAssetFileList[16];
 
+#ifndef NON_MATCHING
 extern void *gEventManagerArchive;
+#endif
 void *gGameArchiveSound;
 void *gGameArchiveCommon;
 void *gGameArchiveStage;
@@ -368,7 +370,9 @@ extern const AreaReleaseFunc sReleaseAreaTable[STAGE_COUNT];
 
 static GMS_GAMEDAT_LOAD_CONTEXT sLoadContext;
 
+#ifndef NON_MATCHING
 extern void *gEventManagerArchive;
+#endif
 void *gGameArchiveSound;
 void *gGameArchiveCommon;
 void *gGameArchiveStage;

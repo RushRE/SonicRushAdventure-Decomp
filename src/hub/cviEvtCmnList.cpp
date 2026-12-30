@@ -9,7 +9,7 @@
 #include <game/input/touchInput.h>
 #include <game/text/mpc.h>
 #include <game/text/fontAnimator.h>
-#include <game/graphics/backgroundUnknown.h>
+#include <game/graphics/tilePixels.h>
 
 // resources
 #include <resources/narc/vi_bg_lz7.h>
@@ -49,6 +49,15 @@ struct CViEvtCmnListSpriteCallbackUserData
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+extern const GXRgb CViEvtCmnList__MissionTextLockedPalette[3] = { 0x662E, 0x4147, 0x1C60 };
+extern const GXRgb CViEvtCmnList__MissionTextClearedPalette[3] = { 895, 632, 324 };
+extern const GXRgb CViEvtCmnList__MovieTextLockedPalette[3] = { 376, 495, 199 };
+extern const GXRgb CViEvtCmnList__MovieTextClearedPalette[3] = { 376, 495, 199 };
+
+extern const u16 CViEvtCmnList__keyRepeatRepeatTime[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+extern const u16 CViEvtCmnList__keyRepeatInitialTime[] = { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
+#else
 NOT_DECOMPILED const GXRgb CViEvtCmnList__MissionTextLockedPalette[3];
 NOT_DECOMPILED const GXRgb CViEvtCmnList__MissionTextClearedPalette[3];
 NOT_DECOMPILED const GXRgb CViEvtCmnList__MovieTextLockedPalette[3];
@@ -56,6 +65,7 @@ NOT_DECOMPILED const GXRgb CViEvtCmnList__MovieTextClearedPalette[3];
 
 NOT_DECOMPILED const u16 CViEvtCmnList__keyRepeatRepeatTime[];
 NOT_DECOMPILED const u16 CViEvtCmnList__keyRepeatInitialTime[];
+#endif
 
 // static const GXRgb CViEvtCmnList__MissionTextLockedPalette[3] = { GX_RGB_888(0x70, 0x88, 0xC8), GX_RGB_888(0x38, 0x50, 0x80), GX_RGB_888(0x00, 0x18, 0x38) };
 // static const GXRgb CViEvtCmnList__MissionTextClearedPalette[3] = { GX_RGB_888(0xF8, 0xD8, 0x00), GX_RGB_888(0xC0, 0x98, 0x00), GX_RGB_888(0x20, 0x50, 0x00) };
@@ -145,9 +155,9 @@ void CViEvtCmnList::ShowWindow(s32 selection, BOOL flag)
     this->isWindowAnimating = TRUE;
 
     if (flag)
-        FontWindowAnimator__Func_20599C4(&this->fontWindowAnimator);
+        FontWindowAnimator__ReloadGraphics(&this->fontWindowAnimator);
     else
-        FontWindowAnimator__Func_20599B4(&this->fontWindowAnimator);
+        FontWindowAnimator__LoadGraphics(&this->fontWindowAnimator);
 
     this->state = CViEvtCmnList::State_OpenWindow;
 
@@ -544,12 +554,12 @@ void CViEvtCmnList::UpdateListBorderMappings(u32 scrollPos, u16 entrySize)
     u32 scroll = FX_ModS32(scrollPos, VRAM_WINDOW_HEIGHT);
     if (scroll + entrySize > VRAM_WINDOW_HEIGHT)
     {
-        BackgroundUnknown__Func_204CBF4(this->listTextPixels, 25, 0, scroll, 200, VRAM_WINDOW_HEIGHT - scroll);
-        BackgroundUnknown__Func_204CBF4(this->listTextPixels, 25, 0, 0, 200, entrySize - (VRAM_WINDOW_HEIGHT - scroll));
+        TilePixels__Clear(this->listTextPixels, 25, 0, scroll, 200, VRAM_WINDOW_HEIGHT - scroll);
+        TilePixels__Clear(this->listTextPixels, 25, 0, 0, 200, entrySize - (VRAM_WINDOW_HEIGHT - scroll));
     }
     else
     {
-        BackgroundUnknown__Func_204CBF4(this->listTextPixels, 25, 0, scroll, 200, entrySize);
+        TilePixels__Clear(this->listTextPixels, 25, 0, scroll, 200, entrySize);
     }
 }
 
@@ -633,24 +643,24 @@ NONMATCH_FUNC void CViEvtCmnList::UpdateListTextMappings(s32 id, s16 scroll, u16
             u16 v22 = 8 * FX_DivS32(FX_ModS32((s16)(id + 1), 10 * digitPos), digitPos);
             digitPos *= 10;
             s32 pos = (this->numDigitCount - (v20 + 1));
-            BackgroundUnknown__CopyPixels(pixelBlock->data, 13, v22, 0, 8, 8, this->listTextPixels, 25, 8 * pos, y, 0);
+            TilePixels__Copy(pixelBlock->data, 13, v22, 0, 8, 8, this->listTextPixels, 25, 8 * pos, y, 0);
             v20++;
         }
 
         // "New!" text
         if ((this->entries[id].flags & CVIEVTCMNLISTENTRY_FLAG_ATTEMPTED) != 0)
-            BackgroundUnknown__CopyPixels(pixelBlock->data, 13, 80, 0, 24, 8, this->listTextPixels, 25, 8 * this->numDigitCount, y, 0);
+            TilePixels__Copy(pixelBlock->data, 13, 80, 0, 24, 8, this->listTextPixels, 25, 8 * this->numDigitCount, y, 0);
     }
 
     scroll += 8;
-    MessageController__SetCallbackValue(&this->msgController, 0);
+    MessageController__SetColorOffset(&this->msgController, 0);
     MessageController__AdvanceLine(&this->msgController, scroll);
     MessageController__SetSequence(&this->msgController, sequence);
     MessageController__InitStartPos(&this->msgController, 0, 0);
     while (!MessageController__IsEndOfLine(&this->msgController))
     {
         MessageController__SetPosition(&this->msgController, 8, scroll);
-        MessageController__Func_205416C(&this->msgController, 0);
+        MessageController__LoadLineCharacters(&this->msgController, 0);
         MessageController__AdvanceLineID(&this->msgController);
 
         scroll += 16;
@@ -779,7 +789,7 @@ _0216FB8C:
 	add r0, r5, #4
 	mov r1, #0xd
 	mov r3, #0
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 	ldrh r7, [r10, #0x12]
 	add r8, r8, #1
 	cmp r8, r7
@@ -812,14 +822,14 @@ _0216FC1C:
 	mov r1, #0xd
 	mov r2, #0x50
 	str r3, [sp, #0x18]
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 _0216FC8C:
 	add r0, r9, #8
 	mov r0, r0, lsl #0x10
 	mov r9, r0, asr #0x10
 	add r0, r10, #0x300
 	mov r1, #0
-	bl MessageController__SetCallbackValue
+	bl MessageController__SetColorOffset
 	mov r1, r9
 	add r0, r10, #0x300
 	bl MessageController__AdvanceLine
@@ -844,7 +854,7 @@ _0216FCE8:
 	bl MessageController__SetPosition
 	mov r1, r4
 	add r0, r10, #0x300
-	bl MessageController__Func_205416C
+	bl MessageController__LoadLineCharacters
 	add r0, r10, #0x300
 	bl MessageController__AdvanceLineID
 	add r0, r9, #0x10
@@ -1128,9 +1138,9 @@ void CViEvtCmnList::DrawSelectionBox(BOOL enabled)
             FontWindowMWControl__SetPaletteAnim(&this->fontWindowMWControl, 1);
 
         FontWindowMWControl__SetPosition(&this->fontWindowMWControl, 16, posY);
-        FontWindowMWControl__SetOffset(&this->fontWindowMWControl, 200, offsetY);
+        FontWindowMWControl__SetSize(&this->fontWindowMWControl, 200, offsetY);
         FontWindowMWControl__Draw(&this->fontWindowMWControl);
-        FontWindowMWControl__CallWindowFunc2(&this->fontWindowMWControl);
+        FontWindowMWControl__DrawSprites(&this->fontWindowMWControl);
     }
 }
 

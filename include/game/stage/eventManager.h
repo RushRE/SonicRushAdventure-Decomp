@@ -25,6 +25,13 @@ enum FileList_ArchiveEve
     ARC_EVE_FILE_DRAWSTATE,
 };
 
+enum EventManagerCreateFlags_
+{
+    EVENTMANAGER_CREATE_IN_RECT      = 1 << 0, // only the ones inside of the first rectangle
+    EVENTMANAGER_CREATE_OUT_OF_VIEW  = 1 << 2, // only the ones that aren't seen yet, out of the second rectangle
+    EVENTMANAGER_CREATE_ENFORCE_ONLY = 1 << 3, // only the objects that are made with the stage
+};
+
 // --------------------
 // STRUCTS
 // --------------------
@@ -39,20 +46,30 @@ typedef struct EventManager_
 
 typedef struct EventManagerStaticVars_
 {
-    u16 field_0;
+    u16 ringViewOffset; // how far out of the screen each kind of object is made, in pixels
     u16 viewOffset;
-    u16 field_4;
+    u16 decorViewOffset;
     u16 field_6;
-    void (*objectSpawnFunc2)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-    void (*objectSpawnFunc4)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-    void (*objectSpawnFunc)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-    void (*objectSpawnFunc3)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
+    void (*objectSpawnFunc2)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+    void (*objectSpawnFunc4)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+    void (*objectSpawnFunc)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+    void (*objectSpawnFunc3)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
     Task *task;
     void *archive;
     void *objectLayout;
     void *ringLayout;
     void *decorLayout;
 } EventManagerStaticVars;
+
+// --------------------
+// VARIABLES
+// --------------------
+
+#ifdef NON_MATCHING
+extern EventManagerStaticVars EventManager__sVars;
+
+#define gEventManagerArchive EventManager__sVars.archive // the assembly has it as a variable of its own
+#endif
 
 // --------------------
 // VARIABLES
@@ -88,8 +105,8 @@ void EventManager__State_Boss(EventManager *work);
 void EventManager__CreateAllEvents(EventManager *work);
 void EventManager__CreateEventsInRect(EventManager *work, s32 id, s32 flags);
 void EventManager__CreateEventLCD(EventManager *work, s32 id, s32 flags);
-void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
+void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
 
 #endif // RUSH_EVENT_MANAGER_H

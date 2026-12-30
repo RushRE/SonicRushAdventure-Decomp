@@ -610,7 +610,11 @@ void InitSeaMapView(SeaMapView *work, BOOL useEngineB, ShipType shipType, BOOL a
         aniTouchCursor->cParam.palette = cursorInfoList->paletteRow;
         SeaMapView_InitTouchCursor(work, -1);
 
+#ifdef NON_MATCHING
+        cursorInfoList = &sCursorAnimConfigList[1];
+#else
         cursorInfoList = &sCursorAnimConfigList_2[0];
+#endif
         for (i = 0; i < 2; i++)
         {
             cursorInfo = &cursorInfoList[i];
@@ -677,6 +681,17 @@ void SeaMapView_ProcessIndicatorFlashTimer(SeaMapView *work)
     }
 }
 
+#ifdef NON_MATCHING
+// One channel (0 to 31) of the colour that is 'percent' of the way from one colour to another
+RUSH_INLINE u16 LerpColorChannel(GXRgb start, GXRgb end, s32 shift, fx16 percent)
+{
+    fx32 startValue = FX32_FROM_WHOLE((start >> shift) & 0x1F);
+    fx32 endValue   = FX32_FROM_WHOLE((end >> shift) & 0x1F);
+
+    return FX32_TO_WHOLE(startValue + MultiplyFX(endValue - startValue, percent));
+}
+#endif
+
 NONMATCH_FUNC void SeaMapView_SetVoyagePathColors(SeaMapView *work)
 {
     // https://decomp.me/scratch/2Qb7n -> 58.36%
@@ -685,40 +700,27 @@ NONMATCH_FUNC void SeaMapView_SetVoyagePathColors(SeaMapView *work)
     fx32 oneThirdFX32    = FX_DivS32(FLOAT_TO_FX32(1.0), 3);
     u32 quadrant         = FX32_TO_WHOLE(FX_Div(distancePercent, oneThirdFX32));
 
-    GXRgb color;
     if (quadrant < 3)
     {
-        fx32 v7 = FX_Div(distancePercent - quadrant * oneThirdFX32, oneThirdFX32);
-        fx32 y  = byte_210F77A[quadrant + 1];
-        fx32 x  = byte_210F77A[quadrant];
+        fx16 percent = FX_Div(distancePercent - quadrant * oneThirdFX32, oneThirdFX32);
+        GXRgb end    = byte_210F77A[quadrant + 1];
+        GXRgb start  = byte_210F77A[quadrant];
 
-        color = (32
-                 * ((MultiplyFX(((FX32_FROM_WHOLE((y >> GX_RGB_G_SHIFT) & 0x1F) & 0xFFFFFFF) - FX32_FROM_WHOLE((x >> GX_RGB_G_SHIFT) & 0x1F)), v7)
-                     + FX32_FROM_WHOLE((x >> GX_RGB_G_SHIFT) & 0x1F))
-                    >> 12))
-                    & 0x1FFFFF
-                | ((16
-                    * (MultiplyFX(((FX32_FROM_WHOLE((y >> GX_RGB_R_SHIFT) & 0x1F) & 0xFFFFFFF) - FX32_FROM_WHOLE((x >> GX_RGB_R_SHIFT) & 0x1F)), v7)
-                       + FX32_FROM_WHOLE((x >> GX_RGB_R_SHIFT) & 0x1F)))
-                   >> 16)
-                | (MultiplyFX(((FX32_FROM_WHOLE((y >> GX_RGB_B_SHIFT) & 0x1F) & 0xFFFFFFF) - FX32_FROM_WHOLE((x >> GX_RGB_B_SHIFT) & 0x1F)), v7)
-                       + FX32_FROM_WHOLE((x >> GX_RGB_B_SHIFT) & 0x1F)
-                   >> 12 << 10)
-                      & 0x3FFFFFF;
+        work->paletteColor1 = (LerpColorChannel(start, end, GX_RGB_R_SHIFT, percent) << GX_RGB_R_SHIFT) | (LerpColorChannel(start, end, GX_RGB_G_SHIFT, percent) << GX_RGB_G_SHIFT)
+                              | (LerpColorChannel(start, end, GX_RGB_B_SHIFT, percent) << GX_RGB_B_SHIFT);
     }
     else
     {
-        color = 992;
+        work->paletteColor1 = GX_RGB(0, 31, 0);
     }
 
-    work->paletteColor1 = color;
     work->paletteColor2 =
         GX_RGB(((work->paletteColor1 >> GX_RGB_R_SHIFT) & 0x1F) >> 1, ((work->paletteColor1 >> GX_RGB_G_SHIFT) & 0x1F) >> 1, ((work->paletteColor1 >> GX_RGB_B_SHIFT) & 0x1F) >> 1);
 
     QueueUncompressedPalette(&work->paletteColor1, 1, PALETTE_MODE_SPRITE, VRAMKEY_TO_KEY(&((u16 *)(void *)VRAMSystem__VRAM_PALETTE_BG[work->useEngineB])[255]));
     LoadUncompressedPalette(&work->paletteColor1, 1, PALETTE_MODE_SPRITE, VRAMKEY_TO_KEY(&((u16 *)(void *)VRAMSystem__VRAM_PALETTE_OBJ[work->useEngineB])[78]));
     LoadUncompressedPalette(&work->paletteColor2, 1, PALETTE_MODE_SPRITE, VRAMKEY_TO_KEY(&((u16 *)(void *)VRAMSystem__VRAM_PALETTE_OBJ[work->useEngineB])[79]));
-    work->aniPenMarker.animAdvance = MultiplyFX(distancePercent, FLOAT_TO_FX32(0.7)) + FLOAT_TO_FX32(0.3);
+    work->aniPenMarker.animAdvance = MultiplyFX(distancePercent, FLOAT_TO_FX32(1.0) - FLOAT_TO_FX32(0.3)) + FLOAT_TO_FX32(0.3);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -1449,7 +1451,7 @@ BOOL SeaMapView_FadeOtherScreen_ToTarget(SeaMapView *work)
 
 void SeaMapView_DrawFinalizedVoyagePath(void)
 {
-    SeaMapManager__ClearUnknownPtr();
+    SeaMapManager__ClearRoutePixels();
 
     switch (SeaMapManager__GetZoomLevel())
     {
@@ -1478,9 +1480,9 @@ void SeaMapView_DrawFinalizedVoyagePath_Zoom_Nearest(void)
     SeaMapManagerNode *nextNode = SeaMapManager__GetNextNode(prevNode);
     do
     {
-        SeaMapManager__DrawNodeLine2(prevNode->position.x, prevNode->position.y, nextNode->position.x, nextNode->position.y, 2);
-        SeaMapManager__DrawNodeLine(prevNode->position.x, prevNode->position.y, 2);
-        SeaMapManager__DrawNodeLine(nextNode->position.x, nextNode->position.y, 2);
+        SeaMapManager__DrawRouteLine(prevNode->position.x, prevNode->position.y, nextNode->position.x, nextNode->position.y, 2);
+        SeaMapManager__DrawRoutePoint(prevNode->position.x, prevNode->position.y, 2);
+        SeaMapManager__DrawRoutePoint(nextNode->position.x, nextNode->position.y, 2);
 
         prevNode = nextNode;
         nextNode = SeaMapManager__GetNextNode(nextNode);
@@ -1501,7 +1503,7 @@ void SeaMapView_DrawFinalizedVoyagePath_Zoom_Middle(void)
     {
         u16 nextX = nextNode->position.x / 2;
         u16 nextY = nextNode->position.y / 2;
-        SeaMapManager__DrawNodeLine2(prevX, prevY, nextX, nextY, 1);
+        SeaMapManager__DrawRouteLine(prevX, prevY, nextX, nextY, 1);
 
         nextNode = SeaMapManager__GetNextNode(nextNode);
         prevX    = nextX;
@@ -1523,7 +1525,7 @@ void SeaMapView_DrawFinalizedVoyagePath_Zoom_Farthest(void)
     {
         u16 nextX = FX_DivS32(nextNode->position.x, 3);
         u16 nextY = FX_DivS32(nextNode->position.y, 3);
-        SeaMapManager__DrawNodeLine2(prevX, prevY, nextX, nextY, 1);
+        SeaMapManager__DrawRouteLine(prevX, prevY, nextX, nextY, 1);
 
         nextNode = SeaMapManager__GetNextNode(nextNode);
         prevX    = nextX;
@@ -1557,9 +1559,9 @@ void SeaMapView_DrawWIPVoyagePath_Zoom_Nearest(void)
     SeaMapManagerNode *nextNode = SeaMapManager__GetEndNode();
     SeaMapManagerNode *prevNode = SeaMapManager__GetPrevNode(nextNode);
 
-    SeaMapManager__DrawNodeLine2(prevNode->position.x, prevNode->position.y, nextNode->position.x, nextNode->position.y, 2);
-    SeaMapManager__DrawNodeLine(prevNode->position.x, prevNode->position.y, 2);
-    SeaMapManager__DrawNodeLine(nextNode->position.x, nextNode->position.y, 2);
+    SeaMapManager__DrawRouteLine(prevNode->position.x, prevNode->position.y, nextNode->position.x, nextNode->position.y, 2);
+    SeaMapManager__DrawRoutePoint(prevNode->position.x, prevNode->position.y, 2);
+    SeaMapManager__DrawRoutePoint(nextNode->position.x, nextNode->position.y, 2);
 
     SeaMapManager__EnableDrawFlags(SEAMAPMANAGER_DRAWFLAG_UNKNOWN);
 }
@@ -1576,7 +1578,7 @@ void SeaMapView_DrawWIPVoyagePath_Zoom_Middle(void)
     u16 y1 = prevNode->position.y / 2;
     u16 x2 = nextNode->position.x / 2;
     u16 y2 = nextNode->position.y / 2;
-    SeaMapManager__DrawNodeLine2(x1, y1, x2, y2, 1);
+    SeaMapManager__DrawRouteLine(x1, y1, x2, y2, 1);
 
     SeaMapManager__EnableDrawFlags(SEAMAPMANAGER_DRAWFLAG_UNKNOWN);
 }
@@ -1593,7 +1595,7 @@ void SeaMapView_DrawWIPVoyagePath_Zoom_Farthest(void)
     u16 y1 = FX_DivS32(prevNode->position.y, 3);
     u16 x2 = FX_DivS32(nextNode->position.x, 3);
     u16 y2 = FX_DivS32(nextNode->position.y, 3);
-    SeaMapManager__DrawNodeLine2(x1, y1, x2, y2, 1);
+    SeaMapManager__DrawRouteLine(x1, y1, x2, y2, 1);
 
     SeaMapManager__EnableDrawFlags(SEAMAPMANAGER_DRAWFLAG_UNKNOWN);
 }
@@ -1625,20 +1627,22 @@ NONMATCH_FUNC s32 SeaMapView_TryAddVoyagePathNode(SeaMapView *work, u16 x, u16 y
     }
 
     SeaMapManager__AddNode(x, y);
-    if (work->remainingVoyageDist < SeaMapManager__GetEndNode()->distance)
+    SeaMapManagerNode *endNode = SeaMapManager__GetEndNode();
+    if (work->remainingVoyageDist < endNode->distance)
     {
         VEC_Set(&direction, FX32_FROM_WHOLE(x - lastX), FX32_FROM_WHOLE(y - lastY), FLOAT_TO_FX32(0.0));
         VEC_Normalize(&direction, &direction);
 
-        x      = lastX + FX32_FROM_WHOLE(MultiplyFX(direction.x, work->remainingVoyageDist));
-        y      = lastY + FX32_FROM_WHOLE(MultiplyFX(direction.y, work->remainingVoyageDist));
+        x      = lastX + FX32_TO_WHOLE(MultiplyFX(direction.x, work->remainingVoyageDist));
+        y      = lastY + FX32_TO_WHOLE(MultiplyFX(direction.y, work->remainingVoyageDist));
         result = -2;
     }
 
     SeaMapManager__RemoveNode();
     SeaMapManager__AddNode(x, y);
 
-    work->remainingVoyageDist = work->remainingVoyageDist - SeaMapManager__GetEndNode()->distance;
+    endNode = SeaMapManager__GetEndNode();
+    work->remainingVoyageDist -= endNode->distance;
     if (work->remainingVoyageDist < FLOAT_TO_FX32(0.0))
         work->remainingVoyageDist = FLOAT_TO_FX32(0.0);
 

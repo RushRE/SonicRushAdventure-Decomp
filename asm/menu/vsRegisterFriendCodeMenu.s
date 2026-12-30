@@ -405,7 +405,7 @@ _02172E0C:
 	mov r1, r4
 	mov r2, r11
 	str r6, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r0, r0, lsl #0x10
 	mov r1, r0, asr #0x10
 	mov r0, r9
@@ -422,7 +422,7 @@ _02172E64:
 	mov r1, #0x1000
 	mov r2, #3
 	sub r3, r3, #6
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r0, r0, lsl #0x10
 	mov r1, r0, asr #0x10
 	mov r0, r9
@@ -548,7 +548,7 @@ _02173018:
 	mov r1, r5
 	mov r2, r11
 	str r6, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r0, r0, lsl #0x10
 	mov r1, r0, asr #0x10
 	mov r0, r9
@@ -564,7 +564,7 @@ _02173050:
 	mov r2, #6
 	sub r3, r3, #3
 	str r4, [sp]
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r0, r0, lsl #0x10
 	mov r1, r0, asr #0x10
 	mov r0, r9

@@ -13,7 +13,7 @@
 #include <game/graphics/drawFadeTask.h>
 #include <game/graphics/background.h>
 #include <game/object/objectManager.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 
 // resources
 #include <resources/narc/z1boss_act_lz7.h>
@@ -134,16 +134,34 @@ typedef struct Boss1IdleConfig_
 
 static Task *Boss1Stage__Singleton;
 
+#ifdef NON_MATCHING
+const u16 Boss1__biteDamageDuration[DIFFICULTY_COUNT] = { 300, 180 };
+const u16 Boss1__chargeDamageDuration[DIFFICULTY_COUNT] = { 300, 180 };
+const u16 Boss1__baseDamageTable[DIFFICULTY_COUNT] = { 64, 64 };
+const s16 Boss1__healthPhaseTable[BOSS1_PHASE_COUNT] = { 768, 512, 256, 0 };
+const fx32 Boss1__damageModifier2[DIFFICULTY_COUNT] = { FLOAT_TO_FX32(0.5), FLOAT_TO_FX32(0.5) };
+const VecFx32 Boss1__neckUpVector = { FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(0.0) };
+#else
 NOT_DECOMPILED const u16 Boss1__biteDamageDuration[DIFFICULTY_COUNT];
 NOT_DECOMPILED const u16 Boss1__chargeDamageDuration[DIFFICULTY_COUNT];
 NOT_DECOMPILED const u16 Boss1__baseDamageTable[DIFFICULTY_COUNT];
 NOT_DECOMPILED const s16 Boss1__healthPhaseTable[BOSS1_PHASE_COUNT];
 NOT_DECOMPILED const fx32 Boss1__damageModifier2[DIFFICULTY_COUNT];
 NOT_DECOMPILED const VecFx32 Boss1__neckUpVector;
+#endif
 NOT_DECOMPILED const VecFx32 Boss1__stageUpVector;
 NOT_DECOMPILED const s32 Boss1__attackTablePhase1_1[4];
 NOT_DECOMPILED const s32 Boss1__attackTablePhase1_2[4];
+#ifdef NON_MATCHING
+const Boss1IdleConfig Boss1__idleConfigTable[4] = {
+    { 180, 63 },
+    { 180, 63 },
+    { 0, 0 },
+    { 0, 0 },
+};
+#else
 NOT_DECOMPILED const Boss1IdleConfig Boss1__idleConfigTable[4];
+#endif
 NOT_DECOMPILED const s32 Boss1__attackTablePhase2_1[4];
 NOT_DECOMPILED const s32 Boss1__attackTablePhase4_1[4];
 NOT_DECOMPILED const s32 Boss1__attackTablePhase2_2[4];
@@ -376,7 +394,43 @@ static const Boss1HeadSlamConfig sHeadSlamTable[DIFFICULTY_COUNT][BOSS1_PHASE_CO
 
 NOT_DECOMPILED s32 *Boss1__attackTablesPhase3[4];
 NOT_DECOMPILED s32 *Boss1__attackTablesPhase1[4];
+#ifdef NON_MATCHING
+const s32 Boss1__attackTablePhase1_1[4] = { 2, 2, 3, 2 };
+const s32 Boss1__attackTablePhase1_2[4] = { 2, 3, 2, 2 };
+s32 *Boss1__attackTablesPhase1[4] = {
+    (s32 *)Boss1__attackTablePhase1_1,
+    (s32 *)Boss1__attackTablePhase1_1,
+    (s32 *)Boss1__attackTablePhase1_2,
+    (s32 *)Boss1__attackTablePhase1_2,
+};
+const s32 Boss1__attackTablePhase2_1[4] = { 3, 2, 3, 2 };
+const s32 Boss1__attackTablePhase2_2[4] = { 3, 2, 2, 2 };
+s32 *Boss1__attackTablesPhase2[4] = {
+    (s32 *)Boss1__attackTablePhase2_1,
+    (s32 *)Boss1__attackTablePhase2_1,
+    (s32 *)Boss1__attackTablePhase2_2,
+    (s32 *)Boss1__attackTablePhase2_2,
+};
+const s32 Boss1__attackTablePhase3_1[4] = { 4, 2, 3, 2 };
+const s32 Boss1__attackTablePhase3_2[4] = { 4, 3, 2, 2 };
+s32 *Boss1__attackTablesPhase3[4] = {
+    (s32 *)Boss1__attackTablePhase3_1,
+    (s32 *)Boss1__attackTablePhase3_1,
+    (s32 *)Boss1__attackTablePhase3_2,
+    (s32 *)Boss1__attackTablePhase3_2,
+};
+const s32 Boss1__attackTablePhase4_1[4] = { 4, 2, 3, 2 };
+const s32 Boss1__attackTablePhase4_2[4] = { 4, 3, 2, 2 };
+s32 *Boss1__attackTablesPhase4[4] = {
+    (s32 *)Boss1__attackTablePhase4_1,
+    (s32 *)Boss1__attackTablePhase4_1,
+    (s32 *)Boss1__attackTablePhase4_2,
+    (s32 *)Boss1__attackTablePhase4_2,
+};
+s32 **Boss1__attackTablesForPhase[4] = { Boss1__attackTablesPhase1, Boss1__attackTablesPhase2, Boss1__attackTablesPhase3, Boss1__attackTablesPhase4 };
+#else
 NOT_DECOMPILED s32 **Boss1__attackTablesForPhase[4];
+#endif
 NOT_DECOMPILED s32 *Boss1__attackTablesPhase2[4];
 NOT_DECOMPILED s32 *Boss1__attackTablesPhase4[4];
 
@@ -390,8 +444,8 @@ static const char *Boss1__paletteNameTable[24] = {
 #define Boss1__path_none ""
 #define aBoss1Nsbca      "/boss1.nsbca"
 #define aBoss1Nsbva      "/boss1.nsbva"
-#define aBodyNeck        "weak"
-#define aWeak            "body_neck"
+#define aBodyNeck        "body_neck"
+#define aWeak            "weak"
 #define aExc_2           "exc"
 #else
 NOT_DECOMPILED const char *Boss1__paletteNameTable[24];
@@ -742,7 +796,7 @@ NONMATCH_FUNC Boss1 *Boss1__Create(MapObject *mapObject, fx32 x, fx32 y, s32 typ
     ObjRect__SetDefenceStat(bossCollider, OBS_RECT_WORK_ATTR_BODY | OBS_RECT_WORK_ATTR_NORMAL, OBS_RECT_DEFPOWER_DEFAULT);
     ObjRect__SetBox3D(&bossCollider->rect, -26, -26, -52, 26, 33, 52);
     bossCollider->parent = &work->gameWork.objWork;
-    ObjRect__SetOnDefend(bossCollider, Boss1__OnDefend_Bite);
+    ObjRect__SetOnAttack(bossCollider, Boss1__OnDefend_Bite);
 
     bossCollider  = &work->bossColliders[3];
     *bossCollider = work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK];
@@ -1599,10 +1653,49 @@ void Boss1Stage__SetupAnimators(Boss1Stage *work)
     control->field_14 = 0x3E8000;
 }
 
+// sinks the arena's meshes by one frame: each mesh that has gone past is dropped from the list, and the rings sink with them
 NONMATCH_FUNC void Boss1Stage__HandleDrop(Boss1Stage *work)
 {
 #ifdef NON_MATCHING
+    //? the check differs when meshParts holds a number past sDropUnknownTable (5 entries): each side reads what follows its own table. The game only stores
+    //? mesh numbers there, so it is taken as the same; not proven otherwise
+Boss1StageDropControl *control = &work->dropControl;
 
+if (control->state == 4)
+    return;
+
+control->moveOffsetY = MTM_MATH_CLIP(control->moveOffsetY + control->moveVelocity, -control->field_10, control->field_10);
+control->field_4 += control->moveOffsetY;
+
+if (control->state == 3)
+{
+    s32 y = control->field_4;
+    for (s32 i = 0; i < 6; i++)
+    {
+        y -= sDropUnknownTable[control->meshParts[i]];
+    }
+
+    if (y >= 0)
+    {
+        control->state = 4;
+        control->field_4 -= y;
+    }
+}
+else if (control->field_14 <= control->field_4)
+{
+    control->field_4 -= sDropUnknownTable[control->meshParts[0]];
+
+    for (s32 i = 1; i < 7; i++)
+    {
+        control->meshParts[i - 1] = control->meshParts[i];
+    }
+    control->meshParts[6] = 2;
+}
+
+for (Ring *ring = GetRingManagerWork()->stageListStart; ring != NULL; ring = ring->next)
+{
+    ring->position.y -= control->moveOffsetY;
+}
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2658,10 +2751,61 @@ _021563AC:
 #endif
 }
 
+// turns a charging neck around the arena; TRUE once it may no longer go on
 NONMATCH_FUNC BOOL Boss1__Func_21563B4(Boss1 *work)
 {
 #ifdef NON_MATCHING
+Boss1Unknown *ride = &work->field_698;
+BOOL forward;
 
+if (!work->changedBossPhase)
+    return TRUE;
+
+s32 section = Boss1__Func_2155D14(ride);
+if ((work->field_6A8 != 0 && section == 2) || (work->field_6A8 == 0 && section == 0))
+    return TRUE;
+
+switch (section)
+{
+    case 0:
+        forward = ride->unknown1 >= 0x141BB2;
+        break;
+
+    case 2:
+        forward = ride->unknown1 >= 0x5FAAE6;
+        break;
+
+    case 1:
+        forward = work->field_6A8 != 0;
+        break;
+
+    case 3:
+        forward = work->field_6A8 == 0;
+        break;
+}
+
+if (!forward)
+{
+    if (ride->unknown2 > 0)
+        ride->unknown2 -= work->field_6B0;
+    else
+        ride->unknown2 -= work->field_6AC;
+}
+else
+{
+    if (ride->unknown2 >= 0)
+        ride->unknown2 += work->field_6AC;
+    else
+        ride->unknown2 += work->field_6B0;
+}
+
+ride->unknown2 = MTM_MATH_CLIP(ride->unknown2, -work->field_6B4, work->field_6B4);
+
+u32 anim1, anim2, anim3, anim4, anim5, anim6, anim7;
+Boss1__Func_2155FB0(work->actionState, &anim1, &anim2, &anim3, &anim4, &anim5, &anim6, &anim7);
+Boss1__Func_2156094(work, anim1, anim2, anim3, anim4, anim5, anim6, anim7);
+
+return FALSE;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, lr}
@@ -2789,10 +2933,58 @@ _021564E8:
 #endif
 }
 
+// moves the neck round the arena towards the player; TRUE once it is close enough to him
 NONMATCH_FUNC BOOL Boss1__Func_2156568(Boss1 *work)
 {
 #ifdef NON_MATCHING
+Boss1Unknown *ride = &work->field_698;
+BOOL close         = FALSE;
 
+s32 section = Boss1__Func_2155D14(ride);
+switch (section)
+{
+    case 0: {
+        fx32 position   = ride->unknown1;
+        ride->unknown2  = BossHelpers__Math__Func_20392BC(position, gPlayer->objWork.position.x, ride->unknown2, work->field_6AC, work->field_6B0, work->field_6B4, work->field_6B8);
+        if (MATH_ABS(gPlayer->objWork.position.x - position) < work->field_6B8)
+            close = TRUE;
+    }
+    break;
+
+    case 2: {
+        fx32 position   = 0x283764 - (ride->unknown1 - 0x4B8F34);
+        ride->unknown2  = -BossHelpers__Math__Func_20392BC(position, gPlayer->objWork.position.x, -ride->unknown2, work->field_6AC, work->field_6B0, work->field_6B4, work->field_6B8);
+        if (MATH_ABS(gPlayer->objWork.position.x - position) < work->field_6B8)
+            close = TRUE;
+    }
+    break;
+
+    case 1:
+    case 3:
+        if (ride->unknown1 < (section == 1 ? 0x39E34C : 0x857280))
+        {
+            if (ride->unknown2 > 0)
+                ride->unknown2 -= work->field_6B0;
+            else
+                ride->unknown2 -= work->field_6AC;
+        }
+        else
+        {
+            if (ride->unknown2 >= 0)
+                ride->unknown2 += work->field_6AC;
+            else
+                ride->unknown2 += work->field_6B0;
+        }
+        break;
+}
+
+ride->unknown2 = MTM_MATH_CLIP(ride->unknown2, -work->field_6B4, work->field_6B4);
+
+u32 anim1, anim2, anim3, anim4, anim5, anim6, anim7;
+Boss1__Func_2155FB0(work->actionState, &anim1, &anim2, &anim3, &anim4, &anim5, &anim6, &anim7);
+Boss1__Func_2156094(work, anim1, anim2, anim3, anim4, anim5, anim6, anim7);
+
+return close;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -2939,11 +3131,50 @@ _021566FC:
 #endif
 }
 
+// bends the long neck towards the player, a little more each frame
 NONMATCH_FUNC void Boss1__NeckRenderCallback(NNSG3dRS *context, void *userData)
 {
 #ifdef NON_MATCHING
-    Boss1 *boss = (Boss1 *)userData;
+Boss1 *boss = (Boss1 *)userData;
 
+if (!boss->longNeckActive)
+    return;
+
+FXMatrix43 mtx;
+NNS_G3dGetCurrentMtx(&mtx, NULL);
+VecMath__RemoveScale((FXMatrix33 *)&mtx, (FXMatrix33 *)&mtx);
+
+FXMatrix43 target;
+VecFx32 *direction = (VecFx32 *)target.m[2];
+VEC_Subtract(&gPlayer->aniPlayerModel.ani.work.translation, (VecFx32 *)mtx.m[3], direction);
+VEC_Normalize(direction, direction);
+VecMath__KeepInCone((VecFx32 *)mtx.m[2], 0x2000, direction, direction);
+
+VecFx32 up = Boss1__neckUpVector;
+VEC_CrossProduct(&up, direction, (VecFx32 *)target.m[0]);
+VEC_Normalize((VecFx32 *)target.m[0], (VecFx32 *)target.m[0]);
+VEC_CrossProduct(direction, (VecFx32 *)target.m[0], (VecFx32 *)target.m[1]);
+*(VecFx32 *)target.m[3] = *(VecFx32 *)mtx.m[3];
+
+FXMatrix43 result;
+boss->neckMtxLerpPercent += 0x44;
+if ((s16)boss->neckMtxLerpPercent >= 0x1000)
+{
+    result                   = target;
+    boss->neckMtxLerpPercent = 0x1000;
+}
+else
+{
+    VecMath__LerpMtx43(&mtx, &target, (s16)boss->neckMtxLerpPercent, &result);
+}
+
+NNS_G3dGeBufferOP_N(G3OP_MTX_LOAD_4x3, (u32 *)&result, 12);
+
+VecFx32 scale;
+scale.x = 0x34CC;
+scale.y = 0x34CC;
+scale.z = 0x34CC;
+NNS_G3dGeBufferOP_N(G3OP_MTX_SCALE, (u32 *)&scale, 3);
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2958,7 +3189,7 @@ NONMATCH_FUNC void Boss1__NeckRenderCallback(NNSG3dRS *context, void *userData)
 	bl NNS_G3dGetCurrentMtx
 	add r0, sp, #0x78
 	mov r1, r0
-	bl Unknown2066510__NormalizeScale
+	bl VecMath__RemoveScale
 	ldr r0, =gPlayer
 	add r1, sp, #0x9c
 	ldr r0, [r0, #0]
@@ -2972,7 +3203,7 @@ NONMATCH_FUNC void Boss1__NeckRenderCallback(NNSG3dRS *context, void *userData)
 	add r0, sp, #0x90
 	mov r1, #0x2000
 	mov r3, r2
-	bl Unknown2066510__Func_2066B94
+	bl VecMath__KeepInCone
 	ldr r0, =Boss1__neckUpVector
 	add r3, sp, #0xc
 	ldmia r0, {r0, r1, r2}
@@ -3014,7 +3245,7 @@ _02156888:
 	add r0, sp, #0x78
 	add r1, sp, #0x48
 	add r3, sp, #0x18
-	bl Unknown2066510__LerpMtx43
+	bl VecMath__LerpMtx43
 _02156898:
 	add r1, sp, #0x18
 	mov r0, #0x17
@@ -3111,10 +3342,52 @@ void Boss1__ConfigureCollider(Boss1 *work, Boss1ColliderMode mode)
     }
 }
 
+// turns the camera after the neck, keeps it out of the sides of the ring, and swaps left and right when it looks from behind
 NONMATCH_FUNC void Boss1__HandleCameraOrientation(Boss1 *work)
 {
 #ifdef NON_MATCHING
+u16 angle = work->angle;
 
+u16 cameraAngle = BossArena__GetAngleTarget(BossArena__GetCamera(1));
+
+fx32 lean = FX_Div(gPlayer->objWork.position.x - work->gameWork.objWork.position.x, 0x283764);
+lean      = MTM_MATH_CLIP(lean, -FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(1.0));
+angle += (lean << 13) >> 12;
+
+if (work->actionState != BOSS1_ACTION_IDLE)
+{
+    if (angle > 0x2000 && angle < 0x6000)
+    {
+        angle = cameraAngle < 0x4000 ? 0x2000 : 0x6000;
+    }
+    else if (angle > 0xA000 && angle < 0xE000)
+    {
+        angle = cameraAngle < 0xC000 ? 0xA000 : 0xE000;
+    }
+}
+
+if (angle > 0x4000 && angle < 0xC000)
+{
+    gPlayer->keyMap.right = PAD_KEY_LEFT;
+    gPlayer->keyMap.left  = PAD_KEY_RIGHT;
+}
+else
+{
+    gPlayer->keyMap.right = PAD_KEY_RIGHT;
+    gPlayer->keyMap.left  = PAD_KEY_LEFT;
+}
+
+BossArena__SetAngleTarget(BossArena__GetCamera(1), angle);
+BossArena__SetAngleTarget(BossArena__GetCamera(2), angle);
+
+Boss1Stage *stage = TaskGetWork(Boss1Stage__Singleton, Boss1Stage);
+fx32 height       = FX_Mul(work->gameWork.objWork.position.y - (0x14000 - stage->field_378), 0x4CC) - 0x14000;
+
+if (work->stage->dropControl.state == 0)
+    BossArena__SetAmplitudeYTarget(BossArena__GetCamera(1), height + work->field_6C8);
+
+if (work->stage->dropControl.state == 4)
+    BossArena__SetAmplitudeYTarget(BossArena__GetCamera(2), height + work->field_6CC);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -3241,10 +3514,39 @@ _02156C60:
 #endif
 }
 
+// the angle the player bounces off at, from where along the box he hit it
 NONMATCH_FUNC u16 Boss1__GetPlayerBounceAngle(OBS_RECT_WORK *collider, fx32 bossX, fx32 bossY, Player *player, u16 angleRange, u16 angle)
 {
 #ifdef NON_MATCHING
+UNUSED(bossY);
 
+fx32 left  = collider->rect.left << 12;
+fx32 right = collider->rect.right << 12;
+fx32 start = left;
+
+if (collider->parent != NULL && (collider->parent->displayFlag & DISPLAY_FLAG_FLIP_X) != 0)
+{
+    start = -right;
+    right = -left;
+}
+
+start += bossX;
+fx32 end = right + bossX;
+
+fx32 half   = (end - start) >> 1;
+fx32 offset = player->objWork.position.x - ((start + end) >> 1);
+offset      = MTM_MATH_CLIP(offset, -half, half);
+
+s16 ratio  = FX_Div(offset, half);
+s16 bounce = (u16)(FX_Mul(angle << 12, ratio) >> 12);
+
+if (bounce <= -(s16)angleRange || bounce >= (s16)angleRange)
+    return bounce;
+
+if (bounce > 0)
+    return angleRange;
+
+return -angleRange;
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -3588,6 +3890,7 @@ void Boss1__ChargeAttack_Recoil(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
     Boss1__HandleChargeKnockback(boss);
 }
 
+//? matched C. The check differs because GCC reads an argument of Boss1__Action_Damage before the call that computes the other one, and mwcc after it
 void Boss1__OnDefend_Core(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
     Boss1 *boss    = (Boss1 *)rect2->parent;
@@ -4552,7 +4855,7 @@ void Boss1__BossState_ChargeJump1(Boss1 *work)
 
     work->gameWork.objWork.position.x = action->startPos.x + MultiplyFX(action->endPos.x - action->startPos.x, action->lerpPercent);
     work->gameWork.objWork.position.z = action->startPos.z + MultiplyFX(action->endPos.z - action->startPos.z, action->lerpPercent);
-    work->angle                       = Unknown2066510__LerpAngle(action->startAngle, action->endAngle, action->lerpPercent);
+    work->angle                       = VecMath__LerpAngle(action->startAngle, action->endAngle, action->lerpPercent);
 
     Boss1__HandleRotation(work);
 
@@ -5155,7 +5458,7 @@ void Boss1__BossState_Jump1(Boss1 *work)
 
     work->gameWork.objWork.position.x = action->startPos.x + MultiplyFX(action->endPos.x - action->startPos.x, action->lerpPercent);
     work->gameWork.objWork.position.z = action->startPos.z + MultiplyFX(action->endPos.z - action->startPos.z, action->lerpPercent);
-    work->angle                       = Unknown2066510__LerpAngle(action->startAngle, action->endAngle, action->lerpPercent);
+    work->angle                       = VecMath__LerpAngle(action->startAngle, action->endAngle, action->lerpPercent);
 
     Boss1__HandleRotation(work);
 

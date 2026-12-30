@@ -2,6 +2,7 @@
 #include <game/object/objectManager.h>
 #include <game/object/obj.h>
 #include <game/stage/gameSystem.h>
+#include <game/audio/audioSystem.h>
 
 // --------------------
 // VARIABLES
@@ -14,10 +15,115 @@ NOT_DECOMPILED void *aModGmkVrotCran;
 // FUNCTIONS
 // --------------------
 
+// --------------------
+// CONSTANTS
+// --------------------
+
+// Frames of the swing: the state's timer counts up to 1.0 in these steps.
+#define ROTATECRANE_SWING_SPEED FLOAT_TO_FX32(0.0166015625)
+#define ROTATECRANE_SWING_END   FLOAT_TO_FX32(1.0)
+#define ROTATECRANE_SWING_HALF  FLOAT_TO_FX32(0.5)
+
+// The swing speed (an angle, 0x10000 a turn) taken from the player's speed, within these limits.
+#define ROTATECRANE_SPEED_MIN 0x800
+#define ROTATECRANE_SPEED_MAX 0x2000
+
+// The model is drawn bigger than it is stored.
+#define ROTATECRANE_MODEL_SCALE FLOAT_TO_FX32(3.3)
+
+// --------------------
+// ENUMS
+// --------------------
+
+enum RotateCraneAnimID
+{
+    ROTATECRANE_ANI_BASE = 1,
+};
+
+// Makes the crane of the map: the arm's 3D model, the two sprites of its base, the box that grabs the player and the
+// solid parts. Objects 166 and 167 hang downwards, 168 and 169 stand upwards; 167 and 169 are mirrored.
 NONMATCH_FUNC RotateCrane *RotateCrane__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(RotateCrane__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x10F6, TASK_GROUP(2), RotateCrane);
+    if (task == HeapNull)
+        return NULL;
 
+    RotateCrane *work = TaskGetWork(task, RotateCrane);
+    TaskInitWork8(work);
+    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
+
+    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION | DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+
+    ObjObjectAction2dBACLoad(&work->gameWork.objWork, &work->gameWork.animator, "/act/ac_gmk_vrot_crane.bac", GetObjectFileWork(OBJDATAWORK_173), gGameArchiveStage,
+                             OBJ_DATA_GFX_NONE);
+    ObjObjectActionAllocSprite(&work->gameWork.objWork, 58, GetObjectSpriteRef(OBJDATAWORK_175));
+    ObjActionAllocSpritePalette(&work->gameWork.objWork, 0, 50);
+    StageTask__SetAnimatorOAMOrder(&work->gameWork.objWork, SPRITE_ORDER_23);
+    StageTask__SetAnimatorPriority(&work->gameWork.objWork, SPRITE_PRIORITY_2);
+    StageTask__SetAnimation(&work->gameWork.objWork, ROTATECRANE_ANI_BASE);
+
+    ObjAction3dNNModelLoad(&work->gameWork.objWork, &work->aniVRotCraneMdl, "/mod/gmk_vrot_crane.nsbmd", 0, GetObjectDataWork(OBJDATAWORK_174), gGameArchiveStage);
+    work->aniVRotCraneMdl.ani.work.scale.x = ROTATECRANE_MODEL_SCALE;
+    work->aniVRotCraneMdl.ani.work.scale.y = ROTATECRANE_MODEL_SCALE;
+    work->aniVRotCraneMdl.ani.work.scale.z = ROTATECRANE_MODEL_SCALE;
+
+    AnimatorSpriteDS *aniSprite = &work->aniVRotCraneSpr;
+    ObjAction2dBACLoad(aniSprite, "/act/ac_gmk_vrot_crane.bac", OBJ_DATA_GFX_NONE, GetObjectDataWork(OBJDATAWORK_173), gGameArchiveStage);
+    aniSprite->vramPixels[0] = ObjActionAllocSprite(GetObjectGraphicsRef(OBJDATAWORK_177), FALSE, 11);
+    aniSprite->vramPixels[1] = ObjActionAllocSprite(GetObjectGraphicsRef(OBJDATAWORK_178), TRUE, 11);
+    aniSprite->cParam[0].palette = aniSprite->cParam[1].palette = aniSprite->work.cParam.palette = work->gameWork.objWork.obj_2d->ani.work.cParam.palette;
+    aniSprite->work.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+    AnimatorSpriteDS__SetAnimation(aniSprite, 0);
+    StageTask__SetOAMOrder(&aniSprite->work, SPRITE_ORDER_23);
+    StageTask__SetOAMPriority(&aniSprite->work, SPRITE_PRIORITY_2);
+
+    if (mapObject->id == MAPOBJECT_167 || mapObject->id == MAPOBJECT_169)
+        work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_FLIP_X;
+
+    work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].parent = &work->gameWork.objWork;
+    if (mapObject->id == MAPOBJECT_166 || mapObject->id == MAPOBJECT_167)
+        ObjRect__SetBox2D(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].rect, -48, 106, 0, 142);
+    else
+        ObjRect__SetBox2D(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].rect, -48, -142, 0, -106);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK], OBS_RECT_WORK_ATTR_NONE, OBS_RECT_HITPOWER_VULNERABLE);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK], OBS_RECT_ATTR_NO_HIT(OBS_RECT_WORK_ATTR_BODY), OBS_RECT_DEFPOWER_VULNERABLE);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK], RotateCrane__OnDefend);
+    work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    work->gameWork.objWork.collisionObj = NULL;
+
+    // the base
+    StageTaskCollisionWork *colBase = &work->gameWork.collisionObject;
+    colBase->work.parent            = &work->gameWork.objWork;
+    colBase->work.diff_data         = StageTask__DefaultDiffData;
+    colBase->work.width             = 48;
+    colBase->work.height            = 32;
+    colBase->work.ofst_x            = -48;
+    colBase->work.ofst_y            = -16;
+
+    // the arm
+    work->collisionWork1.parent    = &work->gameWork.objWork;
+    work->collisionWork1.diff_data = StageTask__DefaultDiffData;
+    work->collisionWork1.width     = 24;
+    work->collisionWork1.height    = 152;
+    work->collisionWork1.ofst_x    = -12;
+    if (mapObject->id == MAPOBJECT_166 || mapObject->id == MAPOBJECT_167)
+    {
+        work->collisionWork1.ofst_y = -16;
+    }
+    else
+    {
+        work->collisionWork1.ofst_y = -136;
+        if (mapObject->id == MAPOBJECT_168 || mapObject->id == MAPOBJECT_169)
+            work->gameWork.objWork.dir.x = FLOAT_DEG_TO_IDX(180.0);
+    }
+
+    SetTaskOutFunc(&work->gameWork.objWork, RotateCrane__Draw);
+    SetTaskCollideFunc(&work->gameWork.objWork, RotateCrane__Collide);
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -236,10 +342,18 @@ _0216D8C8:
 #endif
 }
 
+// Frees the crane's sprite graphics in both screens' memory and its sprite file.
 NONMATCH_FUNC void RotateCrane__Destructor(Task *task)
 {
 #ifdef NON_MATCHING
+    RotateCrane *work = TaskGetWork(task, RotateCrane);
 
+    ObjActionReleaseSprite(GetObjectGraphicsRef(OBJDATAWORK_177), FALSE);
+    ObjActionReleaseSprite(GetObjectGraphicsRef(OBJDATAWORK_178), TRUE);
+    work->aniVRotCraneSpr.vramPixels[0] = NULL;
+    work->aniVRotCraneSpr.vramPixels[1] = NULL;
+    ObjAction2dBACRelease(GetObjectDataWork(OBJDATAWORK_173), &work->aniVRotCraneSpr);
+    GameObject__Destructor(task);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -269,10 +383,29 @@ NONMATCH_FUNC void RotateCrane__Destructor(Task *task)
 #endif
 }
 
+// The player was caught: the arm turns to the angle that the catching speed gives.
 NONMATCH_FUNC void RotateCrane__State_216D970(RotateCrane *work)
 {
 #ifdef NON_MATCHING
+    u16 target = work->gameWork.objWork.userWork;
 
+    u16 angle = work->gameWork.objWork.dir.z;
+    if (work->gameWork.mapObject->id == MAPOBJECT_166 || work->gameWork.mapObject->id == MAPOBJECT_169)
+        angle = -angle;
+
+    angle = ObjShiftSet(angle, target, 2, 0x400, 0x100);
+
+    if (work->gameWork.mapObject->id == MAPOBJECT_166 || work->gameWork.mapObject->id == MAPOBJECT_169)
+        work->gameWork.objWork.dir.z = -angle;
+    else
+        work->gameWork.objWork.dir.z = angle;
+
+    if (angle == target)
+    {
+        SetTaskState(&work->gameWork.objWork, RotateCrane__State_216DA08);
+        work->gameWork.objWork.userTimer = 0;
+        work->gameWork.objWork.userWork  = work->gameWork.objWork.dir.z;
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -317,10 +450,75 @@ NONMATCH_FUNC void RotateCrane__State_216D970(RotateCrane *work)
 #endif
 }
 
+// Swings the arm over: the first half turns it up to a quarter turn (x), the second finishes the half turn while the
+// angle it was caught with (userWork) goes back to nothing (y and z).
 NONMATCH_FUNC void RotateCrane__State_216DA08(RotateCrane *work)
 {
 #ifdef NON_MATCHING
+    u16 dirX;
+    u16 dirY;
+    u16 dirZ;
 
+    work->gameWork.objWork.userTimer += ROTATECRANE_SWING_SPEED;
+    if (work->gameWork.objWork.userTimer > ROTATECRANE_SWING_END)
+    {
+        SetTaskState(&work->gameWork.objWork, RotateCrane__State_216DD4C);
+        work->gameWork.objWork.userTimer = 0;
+
+        dirX = 0;
+        if (work->gameWork.mapObject->id == MAPOBJECT_166 || work->gameWork.mapObject->id == MAPOBJECT_167)
+            dirX = FLOAT_DEG_TO_IDX(180.0);
+        dirY = 0;
+        dirZ = -work->gameWork.objWork.userWork;
+    }
+    else if (work->gameWork.objWork.userTimer > ROTATECRANE_SWING_HALF)
+    {
+        u16 id      = work->gameWork.mapObject->id;
+        s16 percent = (work->gameWork.objWork.userTimer - ROTATECRANE_SWING_HALF) << 1;
+
+        if (id == MAPOBJECT_166 || id == MAPOBJECT_167)
+            dirX = mtLerpEx(percent, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(180.0), 2);
+        else
+            dirX = mtLerpEx(percent, FLOAT_DEG_TO_IDX(90.0), FLOAT_DEG_TO_IDX(0.0), 2);
+
+        u32 caught = work->gameWork.objWork.userWork;
+        u16 amount = caught > FLOAT_DEG_TO_IDX(180.0) ? -caught : caught;
+
+        u16 turned = mtLerpEx(percent, 0, amount, 2);
+        dirY       = amount - turned;
+        if (id != MAPOBJECT_167 && id != MAPOBJECT_169)
+            dirY = -dirY;
+
+        dirZ = turned;
+        if (caught < FLOAT_DEG_TO_IDX(180.0))
+            dirZ = -dirZ;
+    }
+    else
+    {
+        u16 id      = work->gameWork.mapObject->id;
+        s16 percent = work->gameWork.objWork.userTimer << 1;
+
+        if (id == MAPOBJECT_166 || id == MAPOBJECT_167)
+            dirX = mtLerpEx2(percent, 0, FLOAT_DEG_TO_IDX(90.0), 2);
+        else
+            dirX = mtLerpEx2(percent, FLOAT_DEG_TO_IDX(180.0), FLOAT_DEG_TO_IDX(90.0), 2);
+
+        u32 caught = work->gameWork.objWork.userWork;
+        u16 amount = caught > FLOAT_DEG_TO_IDX(180.0) ? -caught : caught;
+
+        u16 turned = mtLerpEx2(percent, amount, 0, 2);
+        dirY       = amount - turned;
+        if (id != MAPOBJECT_167 && id != MAPOBJECT_169)
+            dirY = -dirY;
+
+        dirZ = turned;
+        if (caught > FLOAT_DEG_TO_IDX(180.0))
+            dirZ = -dirZ;
+    }
+
+    work->gameWork.objWork.dir.x = dirX;
+    work->gameWork.objWork.dir.y = dirY;
+    work->gameWork.objWork.dir.z = dirZ;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -553,10 +751,54 @@ _0216DD38:
 #endif
 }
 
+// The arm comes back to rest; then it stops moving and its solid parts take their new places.
 NONMATCH_FUNC void RotateCrane__State_216DD4C(RotateCrane *work)
 {
 #ifdef NON_MATCHING
+    u16 angle = work->gameWork.objWork.dir.z;
+    if (work->gameWork.mapObject->id == MAPOBJECT_167 || work->gameWork.mapObject->id == MAPOBJECT_168)
+        angle = -angle;
 
+    angle = ObjShiftSet(angle, 0, 2, 0x600, 0x200);
+
+    if (angle != 0)
+    {
+        if (work->gameWork.mapObject->id == MAPOBJECT_167 || work->gameWork.mapObject->id == MAPOBJECT_168)
+            angle = -angle;
+        work->gameWork.objWork.dir.z = angle;
+    }
+    else
+    {
+        work->gameWork.objWork.userFlag |= 2;
+        if (work->gameWork.objWork.userWork > FLOAT_DEG_TO_IDX(180.0))
+            work->gameWork.objWork.userWork = 0x10000 - work->gameWork.objWork.userWork;
+
+        work->gameWork.objWork.groundVel = work->gameWork.objWork.userWork << 3;
+        if ((work->gameWork.objWork.displayFlag & DISPLAY_FLAG_FLIP_X) == 0)
+            work->gameWork.objWork.groundVel = -work->gameWork.objWork.groundVel;
+
+        work->gameWork.objWork.state = NULL;
+        work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+
+        work->gameWork.collisionObject.work.parent = &work->gameWork.objWork;
+        work->collisionWork1.parent                = &work->gameWork.objWork;
+        if (work->gameWork.mapObject->id == MAPOBJECT_166 || work->gameWork.mapObject->id == MAPOBJECT_167)
+            work->collisionWork1.ofst_y = -136;
+        else
+            work->collisionWork1.ofst_y = -16;
+
+        work->collisionWork2.parent = &work->gameWork.objWork;
+        work->collisionWork2.width  = 64;
+        work->collisionWork2.height = 48;
+        work->collisionWork2.ofst_x = -48;
+        if (work->gameWork.mapObject->id == MAPOBJECT_166 || work->gameWork.mapObject->id == MAPOBJECT_167)
+            work->collisionWork2.ofst_y = -136;
+        else
+            work->collisionWork2.ofst_y = 88;
+
+        work->gameWork.objWork.dir.z = 0;
+        PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_CRANE_SWING);
+    }
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -664,10 +906,28 @@ _0216DEA4:
 #endif
 }
 
+// Draws the arm's model, the flat sprite when the arm is seen from the front (flipped when it is upside down) and
+// the base.
 NONMATCH_FUNC void RotateCrane__Draw(void)
 {
 #ifdef NON_MATCHING
+    RotateCrane *work = TaskGetWorkCurrent(RotateCrane);
 
+    work->gameWork.objWork.displayFlag &= ~DISPLAY_FLAG_DISABLE_ROTATION;
+    StageTask__Draw3D(&work->gameWork.objWork, &work->gameWork.objWork.obj_3d->ani.work);
+    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION;
+
+    u16 angle = work->gameWork.objWork.dir.x;
+    if (angle == FLOAT_DEG_TO_IDX(0.0) || angle == FLOAT_DEG_TO_IDX(180.0))
+    {
+        u32 displayFlag = work->gameWork.objWork.displayFlag;
+        if (angle == FLOAT_DEG_TO_IDX(180.0))
+            work->gameWork.objWork.displayFlag = displayFlag | DISPLAY_FLAG_FLIP_Y;
+        StageTask__Draw2D(&work->gameWork.objWork, &work->gameWork.objWork.obj_2d->ani);
+        work->gameWork.objWork.displayFlag = displayFlag;
+    }
+
+    StageTask__Draw2DEx(&work->aniVRotCraneSpr, &work->gameWork.objWork.position, NULL, NULL, &work->gameWork.objWork.displayFlag, NULL, NULL);
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, lr}
@@ -710,10 +970,27 @@ _0216DF38:
 #endif
 }
 
+// Registers the grab box and the solid parts that are in use.
 NONMATCH_FUNC void RotateCrane__Collide(void)
 {
 #ifdef NON_MATCHING
+    RotateCrane *work = TaskGetWorkCurrent(RotateCrane);
 
+    if (IsStageTaskDestroyedAny(&work->gameWork.objWork))
+        return;
+
+    if (work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK].parent != NULL)
+        StageTask__HandleCollider(&work->gameWork.objWork, &work->gameWork.colliders[GAMEOBJECT_COLLIDER_WEAK]);
+
+    if (StageTask__ViewCheck_Default(&work->gameWork.objWork))
+        return;
+
+    if (work->gameWork.collisionObject.work.parent != NULL)
+        ObjCollisionObjectRegist(&work->gameWork.collisionObject.work);
+    if (work->collisionWork1.parent != NULL)
+        ObjCollisionObjectRegist(&work->collisionWork1);
+    if (work->collisionWork2.parent != NULL)
+        ObjCollisionObjectRegist(&work->collisionWork2);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -757,10 +1034,40 @@ _0216DFC8:
 #endif
 }
 
+// The player touches the grab box: the crane takes it and starts to swing, faster the faster the player came.
 NONMATCH_FUNC void RotateCrane__OnDefend(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Player *player    = (Player *)rect1->parent;
+    RotateCrane *work = (RotateCrane *)rect2->parent;
 
+    if (work == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    work->gameWork.objWork.flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    work->gameWork.objWork.userFlag  = 0;
+    work->gameWork.objWork.userTimer = 0;
+    work->gameWork.objWork.displayFlag &= ~DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+    work->gameWork.collisionObject.work.parent = NULL;
+    work->collisionWork1.parent                = NULL;
+    SetTaskState(&work->gameWork.objWork, RotateCrane__State_216D970);
+
+    u32 speed;
+    if ((player->objWork.moveFlag & STAGE_TASK_MOVE_FLAG_DISABLE_SLOPE_ANGLES) != 0)
+        speed = (MATH_ABS(player->objWork.velocity.x) + MATH_ABS(player->objWork.velocity.y)) >> 3;
+    else
+        speed = (MATH_ABS(player->objWork.velocity.x) + MATH_ABS(player->objWork.groundVel) + MATH_ABS(player->objWork.velocity.y)) >> 3;
+
+    work->gameWork.objWork.userWork = speed;
+    if (work->gameWork.objWork.userWork < ROTATECRANE_SPEED_MIN)
+        work->gameWork.objWork.userWork = ROTATECRANE_SPEED_MIN;
+    else if (work->gameWork.objWork.userWork > ROTATECRANE_SPEED_MAX)
+        work->gameWork.objWork.userWork = ROTATECRANE_SPEED_MAX;
+
+    Player__Action_CraneGrab(player, &work->gameWork);
 #else
 // clang-format off
 	stmdb sp!, {r3, lr}

@@ -6,7 +6,7 @@
 #include <game/unknown/unknown2085404.h>
 #include <game/file/bundleFileUnknown.h>
 #include <hub/hubConfig.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // --------------------
 // STRUCTS
@@ -35,12 +35,61 @@ NOT_DECOMPILED void _ZN11CViDockBack7ReleaseEv(void);
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+fx32 (*getGroundPosForDockArea[CViDock::AREA_COUNT])(const VecFx32 *pos) = {
+    CViDockBack::GetGroundPos_Common,
+    CViDockBack::GetGroundPos_Common,
+    CViDockBack::GetGroundPos_Common,
+    CViDockBack::GetGroundPos_Common,
+    CViDockBack::GetGroundPos_Common,
+    CViDockBack::GetGroundPos_Submarine,
+    CViDockBack::GetGroundPos_Common,
+};
+void (*drawShadowForArea[CViDock::AREA_COUNT])(CViShadow *work, fx32 scale, fx32 x, fx32 z) = {
+    CViDockBack::DrawShadow_Common,
+    CViDockBack::DrawShadow_Common,
+    CViDockBack::DrawShadow_Common,
+    CViDockBack::DrawShadow_Common,
+    CViDockBack::DrawShadow_Common,
+    CViDockBack::DrawShadow_Submarine,
+    CViDockBack::DrawShadow_Common,
+};
+BOOL (*checkAreaExitForArea[CViDock::AREA_COUNT])(const VecFx32 *pos) = {
+    CViDockBack::CheckExitArea_Base,
+    CViDockBack::CheckExitArea_BaseNext,
+    CViDockBack::CheckExitArea_Jet,
+    CViDockBack::CheckExitArea_Boat,
+    CViDockBack::CheckExitArea_Hover,
+    CViDockBack::CheckExitArea_Submarine,
+    CViDockBack::CheckExitArea_Beach,
+};
+#else
 NOT_DECOMPILED fx32 (*getGroundPosForDockArea[CViDock::AREA_COUNT])(const VecFx32 *pos);
 NOT_DECOMPILED void (*drawShadowForArea[CViDock::AREA_COUNT])(CViShadow *work, fx32 scale, fx32 x, fx32 z);
 NOT_DECOMPILED BOOL (*checkAreaExitForArea[CViDock::AREA_COUNT])(const VecFx32 *pos);
+#endif
+#ifdef NON_MATCHING
+BOOL (*handleCollisionsForArea[CViDock::AREA_COUNT])(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerPos, VecFx32 *newPlayerPos, BOOL *isSailPrompt, BOOL *a5, u32 *area) = {
+    CViDockBack::Collide_Base,  CViDockBack::Collide_BaseNext,  CViDockBack::Collide_Jet,   CViDockBack::Collide_Boat,
+    CViDockBack::Collide_Hover, CViDockBack::Collide_Submarine, CViDockBack::Collide_Beach,
+};
+#else
 NOT_DECOMPILED BOOL (*handleCollisionsForArea[CViDock::AREA_COUNT])(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerPos, VecFx32 *newPlayerPos, BOOL *isSailPrompt, BOOL *a5,
                                                                     u32 *area);
+#endif
+#ifdef NON_MATCHING
+void (*getPlayerSpawnConfigForArea[CViDock::AREA_COUNT])(VecFx32 *position, u16 *angle, s32 area) = {
+    CViDockBack::PlayerSpawnConfig_Base,
+    CViDockBack::PlayerSpawnConfig_BaseNext,
+    CViDockBack::PlayerSpawnConfig_Jet,
+    CViDockBack::PlayerSpawnConfig_Boat,
+    CViDockBack::PlayerSpawnConfig_Hover,
+    CViDockBack::PlayerSpawnConfig_Submarine,
+    CViDockBack::PlayerSpawnConfig_Beach,
+};
+#else
 NOT_DECOMPILED void (*getPlayerSpawnConfigForArea[CViDock::AREA_COUNT])(VecFx32 *position, u16 *angle, s32 area);
+#endif
 
 /*
 static fx32 (*getGroundPosForDockArea[CViDock::AREA_COUNT])(const VecFx32 *pos) = {
@@ -535,7 +584,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0));
                 }
             }
             else
@@ -548,7 +597,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                     }
                     else
                     {
-                        Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0), FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0));
+                        CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0), FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0));
                     }
                 }
             }
@@ -576,11 +625,11 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 {
                     if (outX < -FLOAT_TO_FX32(2.0))
                     {
-                        Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0));
+                        CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0));
                     }
                     else if (outX > FLOAT_TO_FX32(2.0))
                     {
-                        Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0), FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0));
+                        CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(19.0), FLOAT_TO_FX32(2.0), FLOAT_TO_FX32(23.0));
                     }
                 }
             }
@@ -604,7 +653,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, 81920, FLOAT_TO_FX32(4.0), FLOAT_TO_FX32(16.0), FLOAT_TO_FX32(8.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, 81920, FLOAT_TO_FX32(4.0), FLOAT_TO_FX32(16.0), FLOAT_TO_FX32(8.0));
                 }
             }
 
@@ -624,7 +673,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(4.0), FLOAT_TO_FX32(16.0), FLOAT_TO_FX32(8.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(4.0), FLOAT_TO_FX32(16.0), FLOAT_TO_FX32(8.0));
                 }
             }
 
@@ -636,7 +685,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(16.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(20.0), -FLOAT_TO_FX32(2.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(16.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(20.0), -FLOAT_TO_FX32(2.0));
                 }
             }
         }
@@ -656,7 +705,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Base(VecFx32 *prevPlayerPos, const VecFx
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(16.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(20.0), -FLOAT_TO_FX32(2.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(16.0), -FLOAT_TO_FX32(6.0), FLOAT_TO_FX32(20.0), -FLOAT_TO_FX32(2.0));
                 }
             }
         }
@@ -734,7 +783,7 @@ _02164CC0:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _0216503C
 _02164D34:
 	cmp r0, #0x2000
@@ -754,7 +803,7 @@ _02164D34:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _0216503C
 _02164D80:
 	mov r3, #0xa000
@@ -803,7 +852,7 @@ _02164DF4:
 	str lr, [sp, #8]
 	mov ip, #0x13000
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _02164E6C
 _02164E34:
 	cmp ip, #0x2000
@@ -819,7 +868,7 @@ _02164E34:
 	str lr, [sp, #8]
 	mov ip, #0x17000
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02164E6C:
 	ldr r0, [sp, #0x10]
 	cmp r0, #0x5000
@@ -858,7 +907,7 @@ _02164EA0:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02164F00:
 	ldr r0, [sp, #0x10]
 	cmp r0, #0x5000
@@ -891,7 +940,7 @@ _02164F1C:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02164F7C:
 	mov ip, #0x2000
 	ldr r1, [sp, #0x10]
@@ -911,7 +960,7 @@ _02164F7C:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _0216503C
 _02164FCC:
 	cmp ip, #0x9000
@@ -941,7 +990,7 @@ _02164FCC:
 	ldr r0, [sp, #0x14]
 	add r2, sp, #0x14
 	add r3, sp, #0x10
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _0216503C:
 	ldr r0, [sp, #0x14]
 	str r0, [r6]
@@ -1023,7 +1072,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_BaseNext(VecFx32 *prevPlayerPos, const V
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(7.0), -FLOAT_TO_FX32(18.0), FLOAT_TO_FX32(3.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(7.0), -FLOAT_TO_FX32(18.0), FLOAT_TO_FX32(3.0));
                 }
             }
         }
@@ -1037,7 +1086,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_BaseNext(VecFx32 *prevPlayerPos, const V
                 }
                 else
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(7.0), -FLOAT_TO_FX32(18.0), FLOAT_TO_FX32(3.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(7.0), -FLOAT_TO_FX32(18.0), FLOAT_TO_FX32(3.0));
                 }
             }
         }
@@ -1125,7 +1174,7 @@ _02165118:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _02165200
 _021651B4:
 	ldr r0, [sp, #0x14]
@@ -1146,7 +1195,7 @@ _021651B4:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02165200:
 	ldr r0, [sp, #0x14]
 	str r0, [r6]
@@ -1222,7 +1271,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Jet(VecFx32 *prevPlayerPos, const VecFx3
             {
                 if (outZ <= FLOAT_TO_FX32(55.0))
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(47.0), -FLOAT_TO_FX32(26.0), FLOAT_TO_FX32(55.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(47.0), -FLOAT_TO_FX32(26.0), FLOAT_TO_FX32(55.0));
                 }
                 else
                 {
@@ -1250,7 +1299,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Jet(VecFx32 *prevPlayerPos, const VecFx3
             {
                 if (outX <= -FLOAT_TO_FX32(20.0))
                 {
-                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(47.0), -FLOAT_TO_FX32(26.0), FLOAT_TO_FX32(55.0));
+                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(47.0), -FLOAT_TO_FX32(26.0), FLOAT_TO_FX32(55.0));
                 }
                 else
                 {
@@ -1359,7 +1408,7 @@ _021652E4:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str r5, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _02165438
 _0216536C:
 	mov r0, #0x21000
@@ -1399,7 +1448,7 @@ _021653AC:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02165400:
 	cmp r5, #0xa000
 	bgt _02165428
@@ -1553,7 +1602,7 @@ BOOL CViDockBack::Collide_Boat(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerP
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
+                            CheckWallCollision2D(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
                         }
                         else
                         {
@@ -1565,7 +1614,7 @@ BOOL CViDockBack::Collide_Boat(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerP
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
+                            CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
                         }
                         else
                         {
@@ -1590,11 +1639,11 @@ BOOL CViDockBack::Collide_Boat(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerP
                             {
                                 if (x1 < -FLOAT_TO_FX32(11.0))
                                 {
-                                    Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
+                                    CheckWallCollision2D(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
                                 }
                                 else if (x1 > FLOAT_TO_FX32(11.0))
                                 {
-                                    Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
+                                    CheckWallCollision2D(x1, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
                                 }
                             }
                         }
@@ -1618,7 +1667,7 @@ BOOL CViDockBack::Collide_Boat(VecFx32 *prevPlayerPos, const VecFx32 *curPlayerP
 
                         if (MultiplyFX(-FLOAT_TO_FX32(22.0), (outX - FLOAT_TO_FX32(25.0))) - MultiplyFX(-FLOAT_TO_FX32(16.0), (outZ - FLOAT_TO_FX32(71.0))) < 0)
                         {
-                            Unknown2051334__Func_2051334(FLOAT_TO_FX32(25.0), FLOAT_TO_FX32(71.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(49.0), outX, outZ, &outX, &outZ);
+                            GetClosestPointOnLine(FLOAT_TO_FX32(25.0), FLOAT_TO_FX32(71.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(49.0), outX, outZ, &outX, &outZ);
                         }
 
                         if (flip)
@@ -1742,7 +1791,7 @@ BOOL CViDockBack::Collide_Hover(VecFx32 *prevPlayerPos, const VecFx32 *curPlayer
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
+                            CheckWallCollision2D(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
                         }
                         else
                         {
@@ -1754,7 +1803,7 @@ BOOL CViDockBack::Collide_Hover(VecFx32 *prevPlayerPos, const VecFx32 *curPlayer
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
+                            CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
                         }
                         else
                         {
@@ -1779,11 +1828,11 @@ BOOL CViDockBack::Collide_Hover(VecFx32 *prevPlayerPos, const VecFx32 *curPlayer
                             {
                                 if (x1 < -FLOAT_TO_FX32(11.0))
                                 {
-                                    Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
+                                    CheckWallCollision2D(x1, outZ, &outX, &outZ, -FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0));
                                 }
                                 else if (x1 > FLOAT_TO_FX32(11.0))
                                 {
-                                    Unknown2051334__Func_2051450(x1, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
+                                    CheckWallCollision2D(x1, outZ, &outX, &outZ, FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(11.0), FLOAT_TO_FX32(124.0));
                                 }
                             }
                         }
@@ -1807,7 +1856,7 @@ BOOL CViDockBack::Collide_Hover(VecFx32 *prevPlayerPos, const VecFx32 *curPlayer
 
                         if (MultiplyFX(-FLOAT_TO_FX32(22.0), (outX - FLOAT_TO_FX32(25.0))) - MultiplyFX(-FLOAT_TO_FX32(16.0), (outZ - FLOAT_TO_FX32(71.0))) < 0)
                         {
-                            Unknown2051334__Func_2051334(FLOAT_TO_FX32(25.0), FLOAT_TO_FX32(71.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(49.0), outX, outZ, &outX, &outZ);
+                            GetClosestPointOnLine(FLOAT_TO_FX32(25.0), FLOAT_TO_FX32(71.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(49.0), outX, outZ, &outX, &outZ);
                         }
 
                         if (flip)
@@ -1936,7 +1985,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Submarine(VecFx32 *prevPlayerPos, const 
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0));
+                            CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0));
                         }
                         else
                         {
@@ -1948,7 +1997,7 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Submarine(VecFx32 *prevPlayerPos, const 
                     {
                         if (outZ <= FLOAT_TO_FX32(124.0))
                         {
-                            Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0));
+                            CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0));
                         }
                         else
                         {
@@ -1973,11 +2022,11 @@ NONMATCH_FUNC BOOL CViDockBack::Collide_Submarine(VecFx32 *prevPlayerPos, const 
                             {
                                 if (outX < -FLOAT_TO_FX32(9.0))
                                 {
-                                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0));
+                                    CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0), -FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0));
                                 }
                                 else if (outX > FLOAT_TO_FX32(9.0))
                                 {
-                                    Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0));
+                                    CheckWallCollision2D(outX, outZ, &outX, &outZ, FLOAT_TO_FX32(14.0), FLOAT_TO_FX32(118.0), FLOAT_TO_FX32(9.0), FLOAT_TO_FX32(124.0));
                                 }
                             }
                         }
@@ -2165,7 +2214,7 @@ _02165F10:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02165F68:
 	ldr r0, [sp, #0x14]
 	cmp r0, #0x9000
@@ -2185,7 +2234,7 @@ _02165F68:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 _02165FB4:
 	ldr r0, [sp, #0x10]
 	cmp r0, #0x86000
@@ -2221,7 +2270,7 @@ _02166000:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _021660E4
 _02166038:
 	cmp r0, #0x9000
@@ -2236,7 +2285,7 @@ _02166038:
 	add r2, sp, #0x14
 	add r3, sp, #0x10
 	str ip, [sp, #0xc]
-	bl Unknown2051334__Func_2051450
+	bl CheckWallCollision2D
 	b _021660E4
 _02166070:
 	cmp r3, #0x47000
@@ -2335,9 +2384,9 @@ BOOL CViDockBack::Collide_Beach(VecFx32 *prevPlayerPos, const VecFx32 *curPlayer
         if (outX < FLOAT_TO_FX32(17.0) && outZ > FLOAT_TO_FX32(10.0) && outZ < FLOAT_TO_FX32(18.0))
         {
             if (outZ < FLOAT_TO_FX32(14.0))
-                Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(14.0), -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(10.0));
+                CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(14.0), -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(10.0));
             else
-                Unknown2051334__Func_2051450(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(18.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(14.0));
+                CheckWallCollision2D(outX, outZ, &outX, &outZ, -FLOAT_TO_FX32(20.0), FLOAT_TO_FX32(18.0), -FLOAT_TO_FX32(17.0), FLOAT_TO_FX32(14.0));
         }
 
         if (outZ < FLOAT_TO_FX32(7.0))

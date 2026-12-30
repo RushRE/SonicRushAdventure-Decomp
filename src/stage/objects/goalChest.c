@@ -112,7 +112,7 @@ NONMATCH_FUNC GoalChest *CreateGoalChest(MapObject *mapObject, fx32 x, fx32 y, f
     AnimatorMDL__SetResource(&work->aniChestEffect, ObjDataLoad(NULL, "/gmk_chest_efect.nsbmd", gGameArchiveCommon), 0, FALSE, FALSE);
     void *dataEffect = ObjDataLoad(NULL, "/gmk_chest_efect.nsbta", gGameArchiveCommon);
     AnimatorMDL__SetAnimation(&work->aniChestEffect, B3D_ANIM_TEX_ANIM, dataEffect, GOALCHEST_ANI_EFFECT_ACTIVE, NULL);
-    VEC_Set(&work->aniChestEffect.work.scale, FLOAT_TO_FX32(1.65), FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(2.2));
+    VEC_Set(&work->aniChestEffect.work.scale, FLOAT_TO_FX32(1.65), FLOAT_TO_FX32(0.0), 0x2332); // the depth is one step under FLOAT_TO_FX32(2.2)
     work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_USE_DEFAULT_DRAW;
 
     work->gameWork.objWork.collisionObj           = NULL;

@@ -58,7 +58,7 @@ void CreateCorruptSaveWarning(void)
 
     // Init font resources
     FontAnimator__LoadMPCFile(&work->fontAnimator, FileUnknown__GetAOUFile(work->archive, ARCHIVE_DM_SAVE_ERROR_LZ7_FILE_DM_SAVE_ERROR_JPN_MPC + GetGameLanguage()));
-    FontAnimator__SetCallbackType(&work->fontAnimator, 1);
+    FontAnimator__SetPaletteID(&work->fontAnimator, 1);
     FontAnimator__LoadPaletteFunc2(&work->fontAnimator);
     FontWindowAnimator__Init(&work->fontWindowAnimator);
     FontWindowAnimator__Load1(&work->fontWindowAnimator, &work->fontWindow, 0, FONTWINDOWANIMATOR_ARC_WIN_SIMPLE, ARCHIVE_WIN_SIMPLE_LZ7_FILE_WIN_SIMPLE_C_BBG, PIXEL_TO_TILE(0),

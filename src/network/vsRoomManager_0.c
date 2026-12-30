@@ -38,7 +38,7 @@ DowloadPlayMatchInfo gDPMatchInfo = {
     .key_mode  = "dp_key_mode",
     .key_score = "dp_key_score",
 
-    .rom = aMbContestSrl,
+    .rom = "/mb/contest.srl",
 
     .iconPalettePath = { "/banner/contest_race.nbfp", "/banner/contest_ring.nbfp" },
     .iconCharPath    = { "/banner/contest_race.nbfc", "/banner/contest_ring.nbfc" },

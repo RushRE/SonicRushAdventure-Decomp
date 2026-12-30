@@ -1315,9 +1315,31 @@ void SailVoyageManager__InitSegmentList(SailVoyageManager *work)
     }
 }
 
+// Where the line through a1 and a2 crosses the line through a3 and a4, written to a5. Parallel lines leave a5 as it
+// was. The points are taken with 4 bits less, so that the products of a whole voyage still fit.
 NONMATCH_FUNC void SailVoyageManager__Func_215868C(Vec2Fx32 *a1, Vec2Fx32 *a2, Vec2Fx32 *a3, Vec2Fx32 *a4, Vec2Fx32 *a5){
 #ifdef NON_MATCHING
+    fx32 x1 = a1->x >> 4;
+    fx32 y1 = a1->y >> 4;
+    fx32 negDx1 = x1 - (a2->x >> 4);
+    fx32 dy1 = (a2->y >> 4) - y1;
+    fx32 c1 = MultiplyFX(-dy1, x1) - MultiplyFX(negDx1, y1);
 
+    fx32 x3 = a3->x >> 4;
+    fx32 y3 = a3->y >> 4;
+    fx32 negDx2 = x3 - (a4->x >> 4);
+    fx32 dy2 = (a4->y >> 4) - y3;
+    fx32 c2 = MultiplyFX(-dy2, x3) - MultiplyFX(negDx2, y3);
+
+    fx32 det = MultiplyFX(negDx1, dy2) - MultiplyFX(negDx2, dy1);
+    if (det != 0)
+    {
+        a5->x = FX_Div(MultiplyFX(negDx2, c1) - MultiplyFX(c2, negDx1), det);
+        a5->y = FX_Div(MultiplyFX(dy1, c2) - MultiplyFX(dy2, c1), det);
+
+        a5->x <<= 4;
+        a5->y <<= 4;
+    }
 #else
     // clang-format off
 	push {r3, r4, r5, r6, r7, lr}

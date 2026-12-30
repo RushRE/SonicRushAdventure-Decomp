@@ -13,7 +13,7 @@
 #include <game/graphics/drawFadeTask.h>
 #include <game/graphics/background.h>
 #include <game/object/objectManager.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 
 // resources
 #include <resources/narc/z2boss_act_lz7.h>
@@ -808,9 +808,9 @@ NONMATCH_FUNC Boss2Ball *CreateBoss2Ball(MapObject *mapObject, fx32 x, fx32 y, s
     aniSpike->work.scale.z       = FLOAT_TO_FX32(1.0);
 
     const fx32 ballScale[BOSS2_BALL_COUNT] = {
-        [BOSS2_BALL_S] = FLOAT_TO_FX32(26.4),
-        [BOSS2_BALL_M] = FLOAT_TO_FX32(46.1973),
-        [BOSS2_BALL_L] = FLOAT_TO_FX32(65.9961),
+        [BOSS2_BALL_S] = FLOAT_TO_FX32(26.3984375),
+        [BOSS2_BALL_M] = FLOAT_TO_FX32(46.197265625),
+        [BOSS2_BALL_L] = FLOAT_TO_FX32(65.99609375),
     };
 
     AnimatorMDL *aniBallD = &work->aniBallD;
@@ -837,7 +837,7 @@ NONMATCH_FUNC Boss2Ball *CreateBoss2Ball(MapObject *mapObject, fx32 x, fx32 y, s
     NNS_FndMountArchive(&arc, "exc", gGameArchiveStage);
     InitPaletteAnimator(&work->aniPalette[0], NNS_FndGetArchiveFileByIndex(&arc, type + ARCHIVE_Z2BOSS_ACT_LZ7_FILE_BOSS2_BALL_A_BPA), 0, ANIMATORBPA_FLAG_CAN_LOOP, 5,
                         VRAMKEY_TO_ADDR(Asset3DSetup_GetPaletteFromName(NNS_G3dGetTex(gBossAssetFileList[3].fileData), Boss2Ball__paletteNames[type])));
-    BossHelpers__SetPaletteAnimations(work->aniPalette, ARRAY_COUNT(work->aniPalette), BOSS2BALL_PALANI_INACTIVE, FALSE);
+    BossHelpers__SetPaletteAnimations(work->aniPalette, 1, BOSS2BALL_PALANI_INACTIVE, FALSE);
     NNS_FndUnmountArchive(&arc);
 
     Boss2Ball_Action_Inactive(work);
@@ -1205,6 +1205,7 @@ Boss2Phase GetBossPhase(Boss2Stage *work)
     return p;
 }
 
+//? matched C. The check differs only for a difficulty past the table's two entries: each side reads what follows its own table
 fx32 GetBossBaseDamage(Boss2Stage *work, s32 ballType)
 {
     UNUSED(work);
@@ -1847,7 +1848,7 @@ NONMATCH_FUNC void Boss2Stage_StageState_Init_Part2(Boss2Stage *work)
     BossArenaCamera *camera0 = BossArena__GetCamera(0);
     BossArena__SetCameraType(camera0, BOSSARENACAMERA_TYPE_1);
     BossArena__SetTracker1TargetWork(camera0, &gPlayer->objWork, 0, &gPlayer->objWork);
-    BossArena__SetTracker1TargetPos(camera0, 0, work->groundHeight + FLOAT_TO_FX32(279.0), 0);
+    BossArena__SetTracker1TargetPos(camera0, 0, work->groundHeight + FLOAT_TO_FX32(280.0), 0);
     BossArena__SetTracker1Speed(camera0, 1024, 0);
     BossArena__SetTracker1UseObj3D(camera0, TRUE);
     BossArena__UpdateTracker1TargetPos(camera0);
@@ -3297,12 +3298,13 @@ NONMATCH_FUNC void Boss2Ball_DrawBall(Boss2Ball *work)
 {
     // will match when 'offset' / 'Boss2Ball_DrawBall_offset' is decompiled
 #ifdef NON_MATCHING
+    //? the check differs only for a type past the three balls: each side reads what follows its own stack table
     AnimatorMDL *aniBallD = &work->aniBallD;
 
     const fx32 offset[BOSS2_BALL_COUNT] = {
-        [BOSS2_BALL_S] = FLOAT_TO_FX32(26.4),
-        [BOSS2_BALL_M] = FLOAT_TO_FX32(46.1973),
-        [BOSS2_BALL_L] = FLOAT_TO_FX32(65.9961),
+        [BOSS2_BALL_S] = FLOAT_TO_FX32(26.3984375),
+        [BOSS2_BALL_M] = FLOAT_TO_FX32(46.197265625),
+        [BOSS2_BALL_L] = FLOAT_TO_FX32(65.99609375),
     };
 
     aniBallD->work.translation = work->mtxBallCenter.translation;
@@ -3954,7 +3956,7 @@ void Boss2Ball_SpikeState_StartInactive(Boss2Ball *work, Boss2BallSpikeWorker *w
     work->gameWork.colliders[1].flag &= ~OBS_RECT_WORK_FLAG_ENABLED;
 
     if (work->aniPalette[0].animID != BOSS2BALL_PALANI_SPIKED)
-        BossHelpers__SetPaletteAnimations(work->aniPalette, ARRAY_COUNT(work->aniPalette), BOSS2BALL_PALANI_INACTIVE, FALSE);
+        BossHelpers__SetPaletteAnimations(work->aniPalette, 1, BOSS2BALL_PALANI_INACTIVE, FALSE);
 
     worker->spikeState = Boss2Ball_SpikeState_Inactive;
 }
@@ -4202,7 +4204,7 @@ NONMATCH_FUNC void Boss2Bomb_BombState_DecideEntryAngle(Boss2Bomb *work)
     UNUSED(mtMathRand());
 
     work->angle = FLOAT_DEG_TO_IDX(90.0);
-    MTX_RotY33(work->aniBomb.work.rotation.nnMtx, SinFX(FLOAT_DEG_TO_IDX(45.0)), CosFX(FLOAT_DEG_TO_IDX(45.0)));
+    MTX_RotY33(work->aniBomb.work.rotation.nnMtx, SinFX(FLOAT_DEG_TO_IDX(90.0)), CosFX(FLOAT_DEG_TO_IDX(90.0)));
 
     work->bombState = Boss2Bomb_BombState_EnterArena;
     work->bombState(work);

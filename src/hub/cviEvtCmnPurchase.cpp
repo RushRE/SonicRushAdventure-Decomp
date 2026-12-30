@@ -327,7 +327,7 @@ void CViEvtCmnPurchase::Process()
 
 void CViEvtCmnPurchase::ProcessGraphics()
 {
-    FontWindowAnimator__Func_20599B4(&this->fontWindowAnimator);
+    FontWindowAnimator__LoadGraphics(&this->fontWindowAnimator);
 
     GXS_SetVisiblePlane(GXS_GetVisiblePlane() | (1 << this->backgroundID));
 

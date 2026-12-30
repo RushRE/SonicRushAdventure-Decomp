@@ -7,10 +7,10 @@
 #include <game/input/touchInput.h>
 #include <hub/hubAudio.h>
 #include <hub/hubControl.hpp>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/file/fileUnknown.h>
 #include <seaMap/seaMapManager.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // resources
 #include <resources/bb/vi_msg/vi_msg_eng.h>
@@ -51,7 +51,11 @@ NOT_DECOMPILED void _ZN13CViDockCamera15SetDrawPipelineEv(CViDockCamera *work);
 static Task *sCViDockTaskSingleton;
 
 // static const u16 ovl05_02172EB4[] = { 224, 111, 247, 123, 255, 127, 247, 123 };
+#ifdef NON_MATCHING
+extern const u16 ovl05_02172EB4[] = { 0x6FE0, 0x7BF7, 0x7FFF, 0x7BF7 };
+#else
 NOT_DECOMPILED const u16 ovl05_02172EB4[];
+#endif
 
 // --------------------
 // INLINE FUNCTIONS
@@ -1025,7 +1029,7 @@ void CViDock::InitShipConstructCompletedMessage(CViDock *work)
     FontAnimator__LoadCharacters(&work->fontAnimator, 0);
     FontWindowAnimator__Load2(&work->fontWindowAnimator, HubControl::GetFontWindow(), 0, FONTWINDOWANIMATOR_ARC_WIN_SIMPLE, ARCHIVE_WIN_SIMPLE_LZ7_FILE_WIN_SIMPLE_C_BBG,
                               PIXEL_TO_TILE(0), startY, PIXEL_TO_TILE(HW_LCD_WIDTH), sizeY, GRAPHICS_ENGINE_A, SPRITE_PRIORITY_0, SPRITE_ORDER_1, PALETTE_ROW_5);
-    FontWindowAnimator__Func_20599B4(&work->fontWindowAnimator);
+    FontWindowAnimator__LoadGraphics(&work->fontWindowAnimator);
 }
 
 void CViDock::ReleaseFontWindow(CViDock *work)
@@ -1110,7 +1114,7 @@ NONMATCH_FUNC void CViDock::ProcessShipConstructedBG(CViDock *work)
             color2 = GX_RGB_888(0xB8, 0xF8, 0xF0);
             break;
     }
-    work->field_1684[8] = Unknown2051334__Func_20516EC(color1, color2, work->field_167E, value2);
+    work->field_1684[8] = InterpolateColor(color1, color2, work->field_167E, value2);
 
     switch ((work->field_1680 + 7) & 3)
     {
@@ -1135,7 +1139,7 @@ NONMATCH_FUNC void CViDock::ProcessShipConstructedBG(CViDock *work)
             break;
     }
 
-    work->colors[6] = Unknown2051334__Func_20516EC(color1, color2, work->field_167E, value2);
+    work->colors[6] = InterpolateColor(color1, color2, work->field_167E, value2);
 
     work->field_167C += 32;
     if (work->field_167C >= work->field_167E)
@@ -1152,7 +1156,7 @@ NONMATCH_FUNC void CViDock::ProcessShipConstructedBG(CViDock *work)
         {
             vec.x = vec.y = vec.z = 0;
 
-            Unknown2051334__Func_20514DC(&pos[i], &vec, &work->shipConstructBGVertices[v], work->field_1684[i + 1]);
+            LerpVectorXY(&pos[i], &vec, &work->shipConstructBGVertices[v], work->field_1684[i + 1]);
             pos[i].z = 0;
         }
     }
@@ -1232,7 +1236,7 @@ _0215F034:
 	mov r0, r5
 	mov r1, r6
 	mov r3, r7
-	bl Unknown2051334__Func_20516EC
+	bl InterpolateColor
 	add r1, r4, #0x1600
 	strh r0, [r1, #0x94]
 	add r0, r4, #0x1000
@@ -1268,7 +1272,7 @@ _0215F0AC:
 	mov r0, r5
 	mov r1, r6
 	mov r3, r7
-	bl Unknown2051334__Func_20516EC
+	bl InterpolateColor
 	add r1, r4, #0x1600
 	strh r0, [r1, #0xa2]
 	ldrsh r2, [r1, #0x7c]
@@ -1310,7 +1314,7 @@ _0215F138:
 	mov r0, r10
 	mov r1, r7
 	mov r2, r9
-	bl Unknown2051334__Func_20514DC
+	bl LerpVectorXY
 	add r8, r8, #1
 	str r5, [r10, #8]
 	cmp r8, #6

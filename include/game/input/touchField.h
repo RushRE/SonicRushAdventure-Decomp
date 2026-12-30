@@ -90,6 +90,17 @@ enum TouchAreaResponseFlags_
     TOUCHAREA_RESPONSE_80000000          = 0x80000000,
 };
 
+enum TouchRectFlags_
+{
+    TOUCHRECT_FLAG_NO_INIT           = 1 << 0,
+    TOUCHRECT_FLAG_KEEP_BOX          = 1 << 1, // the box isn't taken from the sprite's animation each time
+    TOUCHRECT_FLAG_EMPTY_IF_MISSING  = 1 << 2, // nothing is touched while the animation has no box
+    TOUCHRECT_FLAG_ALLOW_HIDDEN      = 1 << 3,
+    TOUCHRECT_FLAG_ALLOW_TOP_SCREEN  = 1 << 4,
+    TOUCHRECT_FLAG_IGNORE_FLIP_Y     = 1 << 5,
+    TOUCHRECT_FLAG_IGNORE_FLIP_X     = 1 << 6,
+};
+
 // --------------------
 // STRUCTS
 // --------------------
@@ -159,6 +170,12 @@ struct TouchArea_
             s32 radius;
             HitboxRect hitbox;
         } shape;
+
+        struct
+        {
+            Vec2Fx16 position;
+            HitboxRect box;
+        } rect;
     };
 };
 
@@ -181,11 +198,11 @@ typedef struct TouchField_
 
 void TouchField__Init(TouchField *field);
 void TouchField__Process(TouchField *field);
-void TouchField__InitAreaShape(TouchArea *area, Vec2Fx16 *pos, TouchAreaBoundsCheckFunc boundsCheckFunc, TouchRectUnknown *rect, TouchAreaCallback callback, void *context);
+void TouchField__InitAreaShape(TouchArea *area, const Vec2Fx16 *pos, TouchAreaBoundsCheckFunc boundsCheckFunc, const TouchRectUnknown *rect, TouchAreaCallback callback, void *context);
 void TouchField__ResetArea(TouchArea *area);
-void TouchField__SetHitbox(TouchArea *area, TouchRectUnknown *rect);
+void TouchField__SetHitbox(TouchArea *area, const TouchRectUnknown *rect);
 void TouchField__InitAreaSprite(TouchArea *area, void *animator, s32 id, s16 flags, TouchAreaCallback callback, void *context);
-void TouchField__SetAreaHitbox(TouchArea *area, HitboxRect *hitbox);
+void TouchField__SetAreaHitbox(TouchArea *area, const HitboxRect *hitbox);
 void TouchField__AddArea(TouchField *manager, TouchArea *area, u32 priority);
 void TouchField__RemoveArea(TouchField *field, TouchArea *area);
 void TouchField__UpdateAreaPriority(TouchField *field, TouchArea *area, u32 priority);

@@ -1,7 +1,7 @@
 #include <sail/sailSea.h>
 #include <sail/sailManager.h>
 #include <game/object/obj.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 
 // --------------------
 // ENUMS
@@ -626,8 +626,8 @@ _0216043C:
 
 fx32 GetSailSeaSurfacePosition(VecFx32 *position)
 {
-    Unknown206703C unknown1;
-    Unknown2066510 unknown2;
+    VecMathPlane plane;
+    VecMathLine line;
     VecFx32 a2;
     VecFx32 a3;
     VecFx32 a4;
@@ -638,9 +638,9 @@ fx32 GetSailSeaSurfacePosition(VecFx32 *position)
         surfacePosition = *position;
         surfacePosition.y += FLOAT_TO_FX32(1.0);
 
-        Unknown2066510__Func_2066F88(position, &surfacePosition, &unknown2);
-        Unknown2066510__Func_2066FD0(&unknown1, &a2, &a3, &a4);
-        Unknown2066510__Func_20670F8(&unknown1, &unknown2, &surfacePosition);
+        VecMath__SetLine(position, &surfacePosition, &line);
+        VecMath__SetPlaneFromPoints(&plane, &a2, &a3, &a4);
+        VecMath__ProjectOnPlane(&plane, &line, &surfacePosition);
 
         return surfacePosition.y;
     }

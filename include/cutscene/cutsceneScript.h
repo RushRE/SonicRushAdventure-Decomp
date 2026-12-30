@@ -153,30 +153,49 @@ typedef struct CutsceneFadeTaskInfo_
     Task *task;
 } CutsceneFadeTaskInfo;
 
-typedef struct UnknownBackground_
+// A compressed picture: its brightness and its two color differences, each in blocks of 4x4 samples that went through a
+// transform, with the results in runs of equal length (see CutscenePicture__Draw).
+typedef struct CutscenePictureHeader_
 {
-    u16 field_0;
-    u16 field_2;
-    u8 field_4;
-    u8 field_5;
-    u8 field_6;
-    u8 field_7;
-} UnknownBackground;
+    u16 width;
+    u16 height;
+    u8 lumaBits;    // of each sample
+    u8 chromaBits;
+    u8 lumaScale;   // pixels in each direction that a sample is for
+    u8 chromaScale;
+    u8 unused[8];
+} CutscenePictureHeader;
 
-typedef struct CutsceneBackgroundUnknown_
+// What follows the header
+typedef struct CutscenePictureStream_
 {
-    UnknownBackground *fileData;
-    u16 *memory;
-    u16 *dword8;
-    u16 *dwordC;
-    u16 *dword10;
-    u16 *dword14;
-    u16 *dword18;
-    u16 width1;
-    u16 height1;
-    u16 width2;
-    u16 height2;
-} CutsceneBackgroundUnknown;
+    u32 unused;
+    u32 size;         // of the values once they are read, in bytes
+    u8 runBits[0x18]; // the bits that the length of a run has, for the values of each number of bits
+    u32 bits[1];
+} CutscenePictureStream;
+
+typedef struct CutscenePictureBitReader_
+{
+    const u32 *data;
+    u32 word;
+    u32 bit;
+} CutscenePictureBitReader;
+
+typedef struct CutscenePicture_
+{
+    CutscenePictureHeader *header;
+    s16 *lumaWork; // in blocks
+    s16 *cbWork;
+    s16 *crWork;
+    s16 *luma; // in rows, in the end
+    s16 *cb;
+    s16 *cr;
+    u16 lumaWidth;
+    u16 lumaHeight;
+    u16 chromaWidth;
+    u16 chromaHeight;
+} CutscenePicture;
 
 typedef struct CutsceneSystemManager_
 {
@@ -515,7 +534,7 @@ void ProcessCutsceneTextManager(CutsceneSystemManager *work);
 
 // Unknown
 void CutsceneDisplay_ConfigureBackgroundText(BOOL useEngineB, u8 backgroundID, s32 screenSize, s32 colorMode, s32 screenBase, s32 charBase);
-void CutsceneDisplay_ConfigureBackgroundExtended(BOOL useEngineB, s32 type, s32 backgroundID, s32 screenSize, s32 areaOver, s32 screenBase, s32 charBase);
+void CutsceneDisplay_ConfigureBackgroundExtended(BOOL useEngineB, s32 backgroundID, s32 type, s32 screenSize, s32 areaOver, s32 screenBase, s32 charBase);
 void CutsceneDisplay_SetupOBJBank(GXVRamOBJ bank, u16 bankOffset);
 void CutsceneDisplay_SetupSubOBJBank(GXVRamSubOBJ bank, u16 bankOffset);
 u32 CutsceneDisplay_GetBankID(s32 a1);
@@ -565,25 +584,25 @@ void CutsceneSystem_StoreCanSkipFlag(CutsceneScript *work);
 void CutsceneSystem_Main_Running(void);
 void CutsceneSystem_Main_NextSysEvent(void);
 
-// CutsceneUnknownBackground
-void CutsceneUnknownBackground__Func_215A124(void *background, void *vramPixels, s32 displayWidth, s32 displayHeight);
-void CutsceneUnknownBackground__Func_215A248(CutsceneBackgroundUnknown *work);
-void CutsceneUnknownBackground__Func_215A2F0(u16 *src, u16 *dst);
-void CutsceneUnknownBackground__Func_215A374(CutsceneBackgroundUnknown *work);
-void CutsceneUnknownBackground__Func_215A490(u16 *a1, u16 *a2, s32 a3, s32 a4);
-void CutsceneUnknownBackground__Func_215A640(u16 *a1, u16 *a2);
-void CutsceneUnknownBackground__Func_215A738(s16 *a1, s16 *a2);
-void CutsceneUnknownBackground__Func_215A788(CutsceneBackgroundUnknown *work);
-void CutsceneUnknownBackground__Func_215A9A8(CutsceneBackgroundUnknown *work, u16 *a2, u32 a3, u32 a4);
-void CutsceneUnknownBackground__Func_215AB20(s16 *a1, u32 a2, s32 a3);
-void CutsceneUnknownBackground__Func_215ADA0(s32 a1, s32 a2, s32 a3);
-void CutsceneUnknownBackground__Func_215AE54(u8 *a1, u16 *a2);
-void CutsceneUnknownBackground__Func_215AF60(s32 a1, s32 a2, u32 *a3);
-void CutsceneUnknownBackground__Func_215B094(s32 a1, u32 a2, u32 a3, s32 *a4);
-s16 CutsceneUnknownBackground__Func_215B108(s32 value, s32 id);
-void CutsceneUnknownBackground__Func_215B158(u32 *a1, s32 a2, u32 a3);
-u32 CutsceneUnknownBackground__Func_215B170(u32 *a1);
-void CutsceneUnknownBackground__Func_215B180(u32 *a1);
+// CutscenePicture
+void CutscenePicture__Draw(void *background, void *vramPixels, s32 displayWidth, s32 displayHeight);
+void CutscenePicture__OrderCoefs(CutscenePicture *work);
+void CutscenePicture__OrderBlockCoefs(s16 *src, s16 *dst);
+void CutscenePicture__Transform(CutscenePicture *work);
+void CutscenePicture__TransformBlocks(s16 *src, s16 *dst, s32 start, s32 stride);
+void CutscenePicture__TransformBlock(s16 *src, s16 *dst);
+void CutscenePicture__TransformRow(s16 *src, s16 *dst);
+void CutscenePicture__ArrangeBlocks(CutscenePicture *work);
+void CutscenePicture__DrawPixels(CutscenePicture *work, u16 *pixels, u32 displayWidth, u32 displayHeight);
+void CutscenePicture__ExpandSamples(s16 *samples, u32 count, u32 bits);
+u16 CutscenePicture__GetColor(s32 y, s32 cb, s32 cr);
+void CutscenePicture__ReadCoefs(CutscenePictureStream *stream, s16 *coefs);
+u32 CutscenePicture__ReadCategory(const u32 *bits, u32 position, u32 *category);
+u32 CutscenePicture__ReadBits(const u32 *bits, u32 position, u32 count, u32 *value);
+s16 CutscenePicture__GetCoef(s32 value, s32 id);
+void CutscenePicture__InitBitReader(CutscenePictureBitReader *reader, const u32 *bits, u32 position);
+u32 CutscenePicture__GetBitPosition(CutscenePictureBitReader *reader);
+u32 CutscenePicture__ReadBit(CutscenePictureBitReader *reader);
 
 // --------------------
 // INLINE FUNCTIONS

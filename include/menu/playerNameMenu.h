@@ -5,7 +5,7 @@
 #include <game/graphics/sprite.h>
 #include <game/graphics/background.h>
 #include <game/input/touchField.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/text/fontWindow.h>
 #include <game/save/saveGame.h>
 

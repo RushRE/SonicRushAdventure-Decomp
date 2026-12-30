@@ -327,20 +327,23 @@ NONMATCH_FUNC void Platform__State_Collapse(Platform2 *work)
 
     s32 timer = work->gameWork.objWork.userTimer;
 
-    for (u8 i = 2, y = 0; i > 0; i--)
+    // the three rows from the bottom up, and each from its right end: each block falls a little after the one before
+    u8 order = 0;
+    for (s32 row = 2; row >= 0; row--)
     {
-        for (u8 x = 2; x > 0; x--)
+        for (s32 column = 2; column >= 0; column--)
         {
-            s32 blockTime = y * top - (3 - i) * width;
+            s32 blockTime = order * top - (3 - row) * width;
             if (blockTime < timer)
             {
-                work->fallPosition[y][x].y += work->fallVelocity[y][x].y;
-                work->fallPosition[y][x].y = MTM_MATH_CLIP(work->fallPosition[y][x].y, -FLOAT_TO_FX32(4096.0), FLOAT_TO_FX32(4096.0));
+                // stored before the limit, as the original does
+                *(vs32 *)&work->fallPosition[row][column].y += work->fallVelocity[row][column].y;
+                work->fallPosition[row][column].y = MTM_MATH_CLIP(work->fallPosition[row][column].y, -FLOAT_TO_FX32(4096.0), FLOAT_TO_FX32(4096.0));
 
-                work->fallVelocity[y][x].y = ObjSpdUpSet(work->fallVelocity[y][x].y, 32 * (timer - blockTime) + 128, FLOAT_TO_FX32(48.0));
+                work->fallVelocity[row][column].y = ObjSpdUpSet(work->fallVelocity[row][column].y, 32 * (timer - blockTime) + 128, FLOAT_TO_FX32(48.0));
             }
 
-            y++;
+            order++;
         }
     }
 
@@ -516,26 +519,32 @@ NONMATCH_FUNC void Platform__Draw_Collapse(void)
         s16 spriteX       = work->gameWork.animator.ani.position[e].x;
         s16 spriteY       = work->gameWork.animator.ani.position[e].y;
 
-        for (s32 i = 0; i < 9 && sprite != NULL; i++)
+        for (s32 i = 0; i < 9 && sprite != NULL; i++, pos++)
         {
-            s16 drawX = spriteX + FX32_FROM_WHOLE(pos->x) + 16 * FX_DivS32(i, 3) - 24;
-            s16 drawY = spriteY + FX32_FROM_WHOLE(pos->y) + 8 * FX_ModS32(i, 3) - 12;
+            s32 column = FX_DivS32(i, 3);
+            fx32 fallX = pos->x; // both are read after the division, before the remainder
+            fx32 fallY = pos->y;
+
+            s16 drawX = spriteX + FX32_TO_WHOLE(fallX) + 16 * column - 24;
+            s16 drawY = spriteY + FX32_TO_WHOLE(fallY) + 8 * FX_ModS32(i, 3) - 12;
+
+            vu16 *oam = &sprite->attr0; // attr0 and attr1 are read and written whole, as the original does
 
             s16 x;
             s16 y;
             if (drawX + 16 >= 0 && drawX < HW_LCD_WIDTH && drawY + 8 >= 0 && drawY < HW_LCD_HEIGHT)
             {
-                x = FX32_FROM_WHOLE(pos->x) + sprite->x;
-                y = FX32_FROM_WHOLE(pos->y) + sprite->y;
+                x = FX32_TO_WHOLE(pos->x) + (oam[1] & 0x1FF);
+                y = FX32_TO_WHOLE(fallY) + (oam[0] & 0xFF);
             }
             else
             {
                 x = 0;
-                y = -64;
+                y = HW_LCD_HEIGHT; // just below the screen
             }
 
-            sprite->x = x;
-            sprite->y = y;
+            oam[1] = (oam[1] & ~0x1FF) | (x & 0x1FF); // the X of the sprite, 9 bits
+            oam[0] = (oam[0] & ~0xFF) | (y & 0xFF);   // its Y, 8 bits
 
             sprite = OAMSystem__Func_207D624(e, sprite);
         }

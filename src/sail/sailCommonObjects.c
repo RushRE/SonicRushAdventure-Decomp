@@ -3,7 +3,7 @@
 #include <game/object/objectManager.h>
 #include <game/graphics/screenShake.h>
 #include <sail/sailAudio.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 #include <sail/sailPlayer.h>
 
 // Objects
@@ -1090,10 +1090,12 @@ NONMATCH_FUNC void CreateSailFogCloudsForVoyage(void)
 
     object.type = SAILMAPOBJECT_37;
 
+    // each cloud is a random step further round the voyage than the one before
+    u16 angle = 0;
     for (u16 i = 0; i < 16; i++)
     {
         object.viewRange = -0x4F000 - ObjDispRandRepeat(0x20000);
-        s32 angle        = (ObjDispRandRepeat(0x8000) + 0x800);
+        angle += ObjDispRandRepeat(0x2000) + 0x800;
         object.angle     = angle;
 
         position.x = MultiplyFX(object.viewRange, SinFX(object.angle));
@@ -1412,7 +1414,7 @@ void SailObject_LookAt(StageTask *work, VecFx32 *vecFrom, VecFx32 *vecTo)
     from.y = -from.y;
     to.y   = -to.y;
 
-    Unknown2066510__LookAt(&from, &to, &up, &mtx);
+    VecMath__LookAt(&from, &to, &up, &mtx);
     MTX_Copy43To33(mtx.nnMtx, animator->ani.work.rotation.nnMtx);
 }
 
@@ -2875,10 +2877,116 @@ _02168230:
 #endif
 }
 
+// Puts a rock beside a stretch of the voyage, on the side away from the bend. How far off the course and along the
+// stretch it lands depends on the ship; a2 picks the layout the event manager wants (1 marks the rock with a parameter).
 NONMATCH_FUNC void CreateSailRockForSegment(SailVoyageSegment *voyageSegment, s32 a2)
 {
 #ifdef NON_MATCHING
+    SailEventManager *eventManager = SailManager__GetWork()->eventManager;
+    SailManager *manager           = SailManager__GetWork();
 
+    VecFx32 position = { 0, 0, 0 };
+
+    u16 shipType = SailManager__GetShipType();
+
+    switch (shipType)
+    {
+        case SHIP_JET:
+        case SHIP_HOVER:
+        default: {
+            position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(0x100) + 0x58);
+            position.y = _0218B9B4[shipType] * ObjDispRandRepeat(0x10);
+
+            s32 along = ObjDispRandRepeat(0x4000);
+            s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+            position.z = voyageSegment->field_24 + size - (FLOAT_TO_FX32(16.0) + (along << 4));
+            break;
+        }
+
+        case SHIP_BOAT:
+            if (a2 == 1)
+            {
+                position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(8) + ((manager->field_58 & 3) << 3));
+                position.x += ObjDispRandRange(-0x4000, 0x4000);
+
+                s32 jitter  = ObjDispRandRepeat(0x8000);
+                s32 jitter2 = ObjDispRandRepeat(0x4000);
+                s32 size    = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z  = voyageSegment->field_24 + size - 0x16000 + ((manager->field_58 >> 2) << 16) + jitter + jitter2;
+
+                if ((manager->field_58 & 1) != 0)
+                    position.x = -position.x;
+                manager->field_58++;
+            }
+            else if (a2 == 2)
+            {
+                position.x = MultiplyFX(11, MATH_ABS(voyageSegment->targetSeaAngle)) + 16;
+                position.x *= _0218B9AC[shipType];
+                s32 spread = ObjDispRandRepeat(0x800) + 0x800;
+                position.x = MultiplyFX(position.x, spread);
+
+                s32 along = ObjDispRandRepeat(0x4000);
+                s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z = voyageSegment->field_24 + size - FLOAT_TO_FX32(16.0) - (along << 5);
+
+                if (ObjDispRandRepeat(2) != 0)
+                    position.x = -position.x;
+            }
+            else
+            {
+                position.x = MultiplyFX(11, MATH_ABS(voyageSegment->targetSeaAngle)) + 16;
+                position.x *= _0218B9AC[shipType];
+                s32 spread = ObjDispRandRepeat(0x800) + 0x800;
+                position.x = MultiplyFX(position.x, spread);
+
+                s32 along = ObjDispRandRepeat(0x10000);
+                s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z = voyageSegment->field_24 + size - along;
+            }
+            break;
+
+        case SHIP_SUBMARINE:
+            if (a2 == 1)
+            {
+                position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(8) + (manager->field_58 & 3) * 31);
+                position.x += ObjDispRandRange(-0x4000, 0x4000);
+
+                s32 jitter  = ObjDispRandRepeat(0x8000);
+                s32 jitter2 = ObjDispRandRepeat(0x4000);
+                s32 size    = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z  = voyageSegment->field_24 + size - 0x16000 + ((manager->field_58 >> 2) << 16) + jitter + jitter2;
+
+                if ((manager->field_58 & 1) != 0)
+                    position.x = -position.x;
+                manager->field_58++;
+            }
+            else
+            {
+                position.x = _0218B9AC[shipType] * ObjDispRandRange(-0x80, 0x80);
+                position.y = 0;
+
+                s32 along = ObjDispRandRepeat(0x8000);
+                s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z = voyageSegment->field_24 + size - (along << 4);
+            }
+            break;
+    }
+
+    if (voyageSegment->targetSeaAngle > 0)
+        position.x = -position.x;
+
+    if (voyageSegment->targetSeaAngle == 0)
+    {
+        if (ObjDispRandRepeat(2) != 0)
+            position.x = -position.x;
+    }
+
+    SailEventManagerObject *rock = SailEventManager__CreateObject(SAILMAPOBJECT_33, &position);
+
+    if (a2 == 1)
+        rock->param = 1;
+
+    NNS_FndAppendListObject(&eventManager->stageObjectList, rock);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -3330,10 +3438,86 @@ StageTask *CreateSailIce(SailEventManagerObject *mapObject)
     return work;
 }
 
+// Puts a block of ice beside a stretch of the voyage, the way CreateSailRockForSegment places the rocks.
 NONMATCH_FUNC void CreateSailIceForSegment(SailVoyageSegment *voyageSegment, s32 a2)
 {
 #ifdef NON_MATCHING
+    SailEventManager *eventManager = SailManager__GetWork()->eventManager;
 
+    VecFx32 position = { 0, 0, 0 };
+
+    u16 shipType         = SailManager__GetShipType();
+    SailManager *manager = SailManager__GetWork();
+
+    switch (shipType)
+    {
+        case SHIP_JET:
+        default:
+            if (a2 != 0)
+            {
+                position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(0x40) + ((manager->field_58 & 3) << 6));
+
+                s32 jitter  = ObjDispRandRepeat(0x4000);
+                s32 jitter2 = ObjDispRandRepeat(0x2000);
+                s32 size    = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z  = voyageSegment->field_24 + size - 0x16000 + ((manager->field_58 >> 2) << 15) + jitter + jitter2;
+
+                if ((manager->field_58 & 1) != 0)
+                    position.x = -position.x;
+                manager->field_58++;
+            }
+            else
+            {
+                position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(0x80) + 0x60);
+
+                s32 along = ObjDispRandRepeat(0x4000);
+                s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z = voyageSegment->field_24 + size - FLOAT_TO_FX32(16.0) - (along << 5);
+            }
+            position.y = 0;
+            break;
+
+        case SHIP_BOAT:
+            if (a2 != 0)
+            {
+                position.x = _0218B9AC[shipType] * (ObjDispRandRepeat(8) + ((manager->field_58 & 3) << 3));
+                position.x += ObjDispRandRange(-0x4000, 0x4000);
+
+                s32 jitter  = ObjDispRandRepeat(0x8000);
+                s32 jitter2 = ObjDispRandRepeat(0x4000);
+                s32 size    = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z  = voyageSegment->field_24 + size - 0x16000 + ((manager->field_58 >> 2) << 16) + jitter + jitter2;
+
+                if ((manager->field_58 & 1) != 0)
+                    position.x = -position.x;
+                manager->field_58++;
+            }
+            else
+            {
+                position.x = MultiplyFX(11, MATH_ABS(voyageSegment->targetSeaAngle)) + 16;
+                position.x *= _0218B9AC[shipType];
+                s32 spread = ObjDispRandRepeat(0x800) + 0x800;
+                position.x = MultiplyFX(position.x, spread);
+
+                s32 along = ObjDispRandRepeat(0x4000);
+                s32 size  = SailVoyageManager__GetSegmentSize(voyageSegment);
+                position.z = voyageSegment->field_24 + size - FLOAT_TO_FX32(16.0) - (along << 5);
+            }
+            break;
+    }
+
+    if (voyageSegment->targetSeaAngle > 0)
+        position.x = -position.x;
+
+    if (a2 == 0 && voyageSegment->targetSeaAngle == 0)
+    {
+        if (ObjDispRandRepeat(2) != 0)
+            position.x = -position.x;
+    }
+
+    SailEventManagerObject *ice = SailEventManager__CreateObject(SAILMAPOBJECT_34, &position);
+
+    NNS_FndAppendListObject(&eventManager->stageObjectList, ice);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}

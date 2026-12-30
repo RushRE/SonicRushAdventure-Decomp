@@ -167,7 +167,7 @@ NONMATCH_FUNC void AnchorRope_State_PlayerSpin(AnchorRope *work)
         work->anchorAngle.y += work->angleStep;
         work->ropeAngle.y += work->angleStep;
 
-        work->anchorPos -= FLOAT_TO_FX32(1.3125);
+        *(vs32 *)&work->anchorPos -= FLOAT_TO_FX32(1.3125); // stored before the limit, as the original does
         if (work->anchorPos < FLOAT_TO_FX32(42.0))
             work->anchorPos = FLOAT_TO_FX32(42.0);
 

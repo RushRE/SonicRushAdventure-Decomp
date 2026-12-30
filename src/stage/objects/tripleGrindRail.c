@@ -27,7 +27,11 @@ static const TripleGrindRailParticleType sLeafParticleTypes[8] = { TRIPLEGRINDRA
                                                                    TRIPLEGRINDRAIL_PARTICLE_LEAF_GREEN_3, TRIPLEGRINDRAIL_PARTICLE_LEAF_GREEN_4,
                                                                    TRIPLEGRINDRAIL_PARTICLE_LEAF_GREEN_1, TRIPLEGRINDRAIL_PARTICLE_LEAF_BROWN_1 };
 
+#ifdef NON_MATCHING
+const char aActAcGmkBallSi[] = "/act/ac_gmk_ball_siron3d.bac";
+#else
 NOT_DECOMPILED const char aActAcGmkBallSi[];
+#endif
 
 // --------------------
 // FUNCTIONS
@@ -136,7 +140,7 @@ NONMATCH_FUNC void TripleGrindRailRingLoss__Create(Player *player)
     ringCount             = MATH_MIN(player->rings, RINGMANAGER_RING_SPILL_MAX);
     player->rings         = 0;
     work->ringCount       = ringCount;
-    position              = work->objWork.position;
+    position              = player->objWork.position;
     ringAngle += (gRingManagerWork->ringPenaltyCount[player->controlID] << 8);
 
     currentRingVelocityX = &work->ringVelocityX[0];

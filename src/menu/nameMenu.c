@@ -12,9 +12,9 @@
 #include <game/util/fontConversion.h>
 #include <game/text/fontAnimator.h>
 #include <game/text/fontWindowAnimator.h>
-#include <game/graphics/unknown2056570.h>
-#include <game/graphics/backgroundUnknown.h>
-#include <game/math/unknown2051334.h>
+#include <game/graphics/tileCanvas.h>
+#include <game/graphics/tilePixels.h>
+#include <game/math/interpolate.h>
 
 // resources
 #include <resources/narc/dmni_lz7.h>
@@ -35,10 +35,186 @@ typedef void (*ChangePageVariantFunc)(NameMenuWorker *work, BOOL a2);
 
 NameMenuWorker *sNameMenuWorkerSingleton;
 
-NOT_DECOMPILED u16 _021619E4[];
-NOT_DECOMPILED u16 _021619F8[];
+#ifdef NON_MATCHING
+s32 NameMenu__firstPageOfTab[] = { 0, 2, 4, 5, 6 };
+Vec2Fx16 NameMenu__tabPositions[] = { { 39, 44 }, { 85, 45 }, { 130, 43 }, { 175, 46 }, { 219, 43 } };
+DrawPageVariantFunc NameMenu__DrawPageVariantTable[] = {
+    NameMenu__DrawPageVariants_JPN,
+    NameMenu__DrawPageVariants_JPN,
+    NameMenu__DrawPageVariants_ENG,
+    NameMenu__DrawPageVariants_ENG,
+    NULL,
+    NULL,
+    NULL,
+};
+s32 NameMenu__tabOfPage[] = { 0, 0, 1, 1, 2, 3, 4 };
+ChangePageVariantFunc NameMenu__ChangePageVariantTable[] = {
+    NameMenu__ChangePageVariant_JPN_Hiragana,
+    NameMenu__ChangePageVariant_JPN_Katakana,
+    NameMenu__ChangePageVariant_ENG_Lower,
+    NameMenu__ChangePageVariant_ENG_Upper,
+    NULL,
+    NULL,
+    NULL,
+};
+NameMenuGetCharacterFunc NameMenu__GetCharacterTable[] = {
+    NameMenu__GetCharacter_JPN_Hiragana,
+    NameMenu__GetCharacter_JPN_Katakana,
+    NameMenu__GetCharacter_ENG_Lower,
+    NameMenu__GetCharacter_ENG_Upper,
+    NameMenu__GetCharacter_Latin,
+    NameMenu__GetCharacter_Symbols,
+    NameMenu__GetCharacter_Icons,
+};
+u16 _02161A7C[] = { 0, 0, 0, 0 };
+u16 _02161A84[] = { 0, 0, 0 };
+u16 _02161A8A[5] = { 1, 1, 1, 1, 1 };
+u16 _02161A9E[] = { 2, 2, 2, 2, 2, 3 };
+u16 _02161A94[] = { 2, 2, 2, 2, 2 };
+u16 _02161AAA[] = { 4, 5, 6, 2 };
+u16 NameMenu__fontCharOffset[] = {
+    0x0020, 0x007D, 0x00A1, 0x00A9, 0x00AE, 0x00B0, 0x00BF, 0x00C4, 0x00C7, 0x00D1, 0x00D6, 0x00D9, 0x00DF, 0x00E4, 0x00E7, 0x00F1, 0x00F6, 0x00F9,
+    0x0152, 0x02C6, 0x02DC, 0x201C, 0x2022, 0x2026, 0x2033, 0x203B, 0x20AC, 0x2122, 0x2190, 0x221E, 0x2234, 0x25A0, 0x25B2, 0x25BC, 0x25C6, 0x25CB,
+    0x25CE, 0x2605, 0x266A, 0x266D, 0x3000, 0x300C, 0x3012, 0x3041, 0x3092, 0x30A1, 0x30F2, 0x30FC, 0xE000, 0xE015, 0xE028, 0xFF01, 0xFF0F, 0xFF1F,
+    0xFF3C, 0xFF3E, 0xFF5B,
+};
+u16 NameMenu__CharacterTable_JPN_Hiragana[5][12] = {
+    { 0xFFFE, 0x00BD, 0x00C6, 0x00D0, 0x00DA, 0x00E5, 0x00EA, 0x00F9, 0x00FF, 0x0104, 0x010A, 0x0161 },
+    { 0xFFFD, 0x00BF, 0x00C8, 0x00D2, 0x00DC, 0x00E6, 0x00ED, 0x00FA, 0x0101, 0x0105, 0x010B, 0x0000 },
+    { 0xFFFC, 0x00C1, 0x00CA, 0x00D4, 0x00DF, 0x00E7, 0x00F0, 0x00FB, 0x0103, 0x0106, 0x010C, 0x0000 },
+    { 0xFFFB, 0x00C3, 0x00CC, 0x00D6, 0x00E1, 0x00E8, 0x00F3, 0x00FC, 0x017F, 0x0107, 0x00B7, 0x0000 },
+    { 0xFFFA, 0x00C5, 0x00CE, 0x00D8, 0x00E3, 0x00E9, 0x00F6, 0x00FD, 0x0181, 0x0108, 0x00B8, 0x0000 },
+};
+u16 NameMenu__CharacterTable_JPN_Katakana[5][12] = {
+    { 0xFFFE, 0x010E, 0x0117, 0x0121, 0x012B, 0x0136, 0x013B, 0x014A, 0x0150, 0x0155, 0x015B, 0x0161 },
+    { 0xFFFD, 0x0110, 0x0119, 0x0123, 0x012D, 0x0137, 0x013E, 0x014B, 0x0152, 0x0156, 0x015C, 0x0000 },
+    { 0xFFFC, 0x0112, 0x011B, 0x0125, 0x0130, 0x0138, 0x0141, 0x014C, 0x0154, 0x0157, 0x015D, 0x0000 },
+    { 0xFFFB, 0x0114, 0x011D, 0x0127, 0x0132, 0x0139, 0x0144, 0x014D, 0x017F, 0x0158, 0x00B7, 0x0000 },
+    { 0xFFFA, 0x0116, 0x011F, 0x0129, 0x0134, 0x013A, 0x0147, 0x014E, 0x0181, 0x0159, 0x00B8, 0x0000 },
+};
+u16 NameMenu__CharacterTable_ENG_Lower[5][12] = {
+    { 0xFFF9, 0x0011, 0x0012, 0x0013, 0x0014, 0x0015, 0x0016, 0x0017, 0x0018, 0x0019, 0x0010, 0x0000 },
+    { 0xFFF8, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049, 0x004A, 0x004B },
+    { 0xFFFF, 0x004C, 0x004D, 0x004E, 0x004F, 0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056 },
+    { 0xFFFF, 0x0057, 0x0058, 0x0059, 0x005A, 0x000C, 0x000E, 0x000F, 0x001A, 0x0040, 0x003B, 0x003D },
+    { 0xFFFF, 0x000D, 0x001D, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000 },
+};
+u16 NameMenu__CharacterTable_ENG_Upper[5][12] = {
+    { 0xFFF9, 0x0001, 0x0020, 0x0003, 0x0004, 0x0005, 0x003E, 0x0006, 0x000A, 0x0008, 0x0009, 0x0000 },
+    { 0xFFF8, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027, 0x0028, 0x0029, 0x002A, 0x002B },
+    { 0xFFFF, 0x002C, 0x002D, 0x002E, 0x002F, 0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036 },
+    { 0xFFFF, 0x0037, 0x0038, 0x0039, 0x003A, 0x001C, 0x001E, 0x001F, 0x001B, 0x005D, 0x005B, 0x005C },
+    { 0xFFFF, 0x003F, 0x000B, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000 },
+};
+u16 NameMenu__CharacterTable_Latin[5][12] = {
+    { 0xFFFF, 0x007E, 0x007F, 0x0080, 0x0081, 0x0083, 0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089 },
+    { 0xFFFF, 0x008A, 0x008C, 0x008D, 0x008E, 0x008F, 0x0096, 0x0091, 0x0092, 0x0093, 0x0094, 0x0082 },
+    { 0xFFFF, 0x008B, 0x007D, 0x0066, 0x0067, 0x0068, 0x0069, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F },
+    { 0xFFFF, 0x0070, 0x0071, 0x0072, 0x0074, 0x0075, 0x0076, 0x0077, 0x0095, 0x0079, 0x007A, 0x007B },
+    { 0xFFFF, 0x007C, 0x006A, 0x0073, 0x005E, 0x0065, 0x009F, 0x005F, 0x0060, 0x0000, 0x0000, 0x0000 },
+};
+u16 NameMenu__CharacterTable_Symbols[5][12] = {
+    { 0xFFFF, 0x0001, 0x001F, 0x0006, 0x0002, 0x0007, 0x0187, 0x001A, 0x001B, 0x0020, 0x005D, 0x003F },
+    { 0xFFFF, 0x000B, 0x000D, 0x000A, 0x000F, 0x0078, 0x0090, 0x001D, 0x00A1, 0x00A2, 0x00A3, 0x00A4 },
+    { 0xFFFF, 0x00B9, 0x00BA, 0x0099, 0x009A, 0x0008, 0x0009, 0x001C, 0x001E, 0x005B, 0x005C, 0x009B },
+    { 0xFFFF, 0x0005, 0x009E, 0x00BB, 0x0003, 0x00B5, 0x00B4, 0x0064, 0x0004, 0x009F, 0x0060, 0x003C },
+    { 0xFFFF, 0x0183, 0x0063, 0x0185, 0x0180, 0x0182, 0x00A5, 0x00A6, 0x009C, 0x00A0, 0x0061, 0x0062 },
+};
+u16 NameMenu__CharacterTable_Icons[5][12] = {
+    { 0xFFFF, 0x016A, 0x016B, 0x016C, 0x016D, 0x016E, 0x016F, 0x0170, 0x0171, 0x0174, 0x0175, 0x0169 },
+    { 0xFFFF, 0x0162, 0x0163, 0x0164, 0x0165, 0x0166, 0x0167, 0x0168, 0x0176, 0x0177, 0x0178, 0x0179 },
+    { 0xFFFF, 0x0172, 0x0173, 0x000B, 0x000D, 0x00B3, 0x00AF, 0x00AE, 0x00A8, 0x00AA, 0x00AC, 0x00B0 },
+    { 0xFFFF, 0x017A, 0x017B, 0x017C, 0x017D, 0x00B2, 0x00B1, 0x00AD, 0x00A7, 0x00A9, 0x00AB, 0x017E },
+    { 0xFFFF, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000 },
+};
+u16 _02161E64[] = { 0, 0, 0, 0 };
+s32 NameMenu__utfCharOffset[] = {
+    0, 92, 94, 97, 98, 99, 101, 105, 106, 115, 119, 121, 125, 129, 130, 139, 143, 145, 149, 151, 152, 153, 155, 156, 157, 158, 159, 160, 161, 165, 166,
+    167, 169, 171, 173, 175, 176, 178, 180, 181, 182, 185, 187, 188, 267, 269, 348, 353, 354, 374, 382, 383, 384, 385, 386, 387, 388,
+};
+s32 NameMenu__fontCharPageSize[] = {
+    92, 2, 3, 1, 1, 2, 4, 1, 9, 4, 2, 4, 4, 1, 9, 4, 2, 4, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 4, 1, 1, 2, 2, 2, 2, 1, 2, 2, 1, 1, 3, 2, 1, 79, 2, 79, 5, 1,
+    20, 8, 1, 1, 1, 1, 1, 1, 4,
+};
+u16 _02162034[] = {
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+};
+u16 _0216219C[] = {
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0x00C7, 0x00C6, 0x00C9, 0x00C8, 0x00CB, 0x00CA, 0x00CD, 0x00CC, 0x00CF, 0x00CE, 0x00D1, 0x00D0, 0x00D3, 0x00D2, 0x00D5, 0x00D4, 0x00D7, 0x00D6,
+    0x00D9, 0x00D8, 0x00DB, 0x00DA, 0x00DD, 0x00DC, 0x00E0, 0x00E0, 0x00DF, 0x00E2, 0x00E1, 0x00E4, 0x00E3, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0x00EB, 0x00EA, 0x00EB, 0x00EE, 0x00ED, 0x00EE, 0x00F1, 0x00F0, 0x00F1, 0x00F4, 0x00F3, 0x00F4, 0x00F7, 0x00F6, 0x00F7, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0x015E, 0x015E, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0118, 0x0117, 0x011A, 0x0119, 0x011C, 0x011B, 0x011E, 0x011D, 0x0120,
+    0x011F, 0x0122, 0x0121, 0x0124, 0x0123, 0x0126, 0x0125, 0x0128, 0x0127, 0x012A, 0x0129, 0x012C, 0x012B, 0x012E, 0x012D, 0x0131, 0x0131, 0x0130,
+    0x0133, 0x0132, 0x0135, 0x0134, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x013C, 0x013B, 0x013C, 0x013F, 0x013E, 0x013F, 0x0142, 0x0141, 0x0142,
+    0x0145, 0x0144, 0x0145, 0x0148, 0x0147, 0x0148, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0112, 0x0118, 0x011E, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+};
+u16 _02162344[] = {
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0x00EC, 0x00EC, 0x00EA, 0x00EF, 0x00EF, 0x00ED, 0x00F2, 0x00F2, 0x00F0, 0x00F5, 0x00F5, 0x00F3, 0x00F8, 0x00F8, 0x00F6, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x013D, 0x013D, 0x013B, 0x0140, 0x0140, 0x013E, 0x0143, 0x0143, 0x0141,
+    0x0146, 0x0146, 0x0144, 0x0149, 0x0149, 0x0147, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+};
+u16 _02162654[] = {
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0041, 0x0042, 0x0043,
+    0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F, 0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055,
+    0x0056, 0x0057, 0x0058, 0x0059, 0x005A, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F, 0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0038, 0x0039,
+    0x003A, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x00BD, 0x00BC, 0x00BF, 0x00BE, 0x00C1, 0x00C0, 0x00C3, 0x00C2, 0x00C5, 0x00C4,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x00DF, 0x00DE, 0x00DE, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0x00FF, 0x00FE, 0x0101, 0x0100, 0x0103, 0x0102, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x010A, 0x0109, 0xFFFF, 0xFFFF, 0x010E,
+    0x010D, 0x0110, 0x010F, 0x0112, 0x0111, 0x0114, 0x0113, 0x0116, 0x0115, 0x015F, 0x015F, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0160, 0x0160, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0130, 0x012F, 0x012F,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0150, 0x014F, 0x0152, 0x0151, 0x0154, 0x0153, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x015B, 0x015A, 0xFFFF, 0xFFFF, 0x0111, 0x0117, 0x011D, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+};
+#else
+NOT_DECOMPILED s32 NameMenu__firstPageOfTab[];
+NOT_DECOMPILED Vec2Fx16 NameMenu__tabPositions[];
 NOT_DECOMPILED DrawPageVariantFunc NameMenu__DrawPageVariantTable[];
-NOT_DECOMPILED s32 _02161A28[];
+NOT_DECOMPILED s32 NameMenu__tabOfPage[];
 NOT_DECOMPILED ChangePageVariantFunc NameMenu__ChangePageVariantTable[];
 NOT_DECOMPILED NameMenuGetCharacterFunc NameMenu__GetCharacterTable[];
 NOT_DECOMPILED u16 _02161A7C[];
@@ -48,13 +224,13 @@ NOT_DECOMPILED u16 _02161A9E[];
 NOT_DECOMPILED u16 _02161A94[];
 NOT_DECOMPILED u16 _02161AAA[];
 NOT_DECOMPILED u16 NameMenu__fontCharOffset[];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_JPN_Hiragana[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_JPN_Katakana[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_ENG_Lower[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_ENG_Upper[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_Latin[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_Symbols[6][12];
-NOT_DECOMPILED u16 NameMenu__CharacterTable_Icons[6][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_JPN_Hiragana[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_JPN_Katakana[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_ENG_Lower[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_ENG_Upper[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_Latin[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_Symbols[5][12];
+NOT_DECOMPILED u16 NameMenu__CharacterTable_Icons[5][12];
 NOT_DECOMPILED u16 _02161E64[];
 NOT_DECOMPILED s32 NameMenu__utfCharOffset[];
 NOT_DECOMPILED s32 NameMenu__fontCharPageSize[];
@@ -62,6 +238,7 @@ NOT_DECOMPILED u16 _02162034[];
 NOT_DECOMPILED u16 _0216219C[];
 NOT_DECOMPILED u16 _02162344[];
 NOT_DECOMPILED u16 _02162654[];
+#endif
 
 // --------------------
 // FUNCTIONS
@@ -74,24 +251,24 @@ void NameMenu__LoadAssets(void)
     sNameMenuWorkerSingleton = HeapAllocHead(HEAP_SYSTEM, sizeof(NameMenuWorker));
     MI_CpuClear32(sNameMenuWorkerSingleton, sizeof(NameMenuWorker));
 
-    sNameMenuWorkerSingleton->isActive = FALSE;
+    sNameMenuWorkerSingleton->isActive        = FALSE;
     InitThreadWorker(&sNameMenuWorkerSingleton->thread, 0);
 
-    sNameMenuWorkerSingleton->archiveDmni = BundleFileUnknown__LoadFile(archiveList[0], BUNDLEFILEUNKNOWN_AUTO_ALLOC_HEAD);
+    sNameMenuWorkerSingleton->archiveDmni     = BundleFileUnknown__LoadFile(archiveList[0], BUNDLEFILEUNKNOWN_AUTO_ALLOC_HEAD);
 }
 
 void NameMenu__Create(u32 flags, SavePlayerName *name, FontWindow *fontWindow)
 {
-    sNameMenuWorkerSingleton->isActive       = TRUE;
-    sNameMenuWorkerSingleton->flags          = flags;
-    sNameMenuWorkerSingleton->fontWindowPtr  = fontWindow;
-    sNameMenuWorkerSingleton->applyName      = 0;
-    sNameMenuWorkerSingleton->field_14       = 0;
-    sNameMenuWorkerSingleton->menuSelection  = 4;
-    sNameMenuWorkerSingleton->field_34       = 0;
-    sNameMenuWorkerSingleton->selectionTimer = 0;
-    MI_CpuClear32(sNameMenuWorkerSingleton->field_D1C, sizeof(sNameMenuWorkerSingleton->field_D1C));
-    MI_CpuClear32(sNameMenuWorkerSingleton->field_3C, sizeof(sNameMenuWorkerSingleton->field_3C));
+    sNameMenuWorkerSingleton->isActive        = TRUE;
+    sNameMenuWorkerSingleton->flags           = flags;
+    sNameMenuWorkerSingleton->fontWindowPtr   = fontWindow;
+    sNameMenuWorkerSingleton->applyName       = 0;
+    sNameMenuWorkerSingleton->isCursorVisible = 0;
+    sNameMenuWorkerSingleton->menuSelection   = 4;
+    sNameMenuWorkerSingleton->pressTimer      = 0;
+    sNameMenuWorkerSingleton->selectionTimer  = 0;
+    MI_CpuClear32(sNameMenuWorkerSingleton->tabTimer, sizeof(sNameMenuWorkerSingleton->tabTimer));
+    MI_CpuClear32(sNameMenuWorkerSingleton->optionState, sizeof(sNameMenuWorkerSingleton->optionState));
     sNameMenuWorkerSingleton->textPageID = 8;
 
     if (name != NULL)
@@ -161,7 +338,7 @@ void NameMenu__Init(NameMenuWorker *work)
     NameMenu__InitBackgrounds(work);
     NameMenu__InitUnknown2056570(work);
     NameMenu__InitTouchField(work);
-    NameMenu__InitName(work);
+    NameMenu__UpdateOptionStates(work);
 }
 
 void NameMenu__SetupDisplay(NameMenuWorker *work)
@@ -208,7 +385,8 @@ NONMATCH_FUNC void NameMenu__InitAnimators(NameMenuWorker *work)
     // https://decomp.me/scratch/RQ2N4 -> 96.11%
 #ifdef NON_MATCHING
     void *sprCommon = FileUnknown__GetAOUFile(work->archiveDmni, ARCHIVE_DMNI_LZ7_FILE_DMNI_CMN_BAC);
-    void *sprLang   = FileUnknown__GetAOUFile(work->archiveDmni, GetGameLanguage() + ARCHIVE_DMNI_LZ7_FILE_DMNI_JPN_BAC);
+    s32 language    = GetGameLanguage();
+    void *sprLang   = FileUnknown__GetAOUFile(work->archiveDmni, language + ARCHIVE_DMNI_LZ7_FILE_DMNI_JPN_BAC);
 
     GetSpriteSizeFromAnimFunc getSpriteSize;
     switch (GXS_GetOBJVRamModeChar())
@@ -693,8 +871,8 @@ void NameMenu__InitUnknown2056570(NameMenuWorker *work)
     work->field_E28 = HeapAllocHead(HEAP_USER, 0x6C0);
     MI_CpuClear32(work->field_E28, 0x6C0);
 
-    Unknown2056570__Init(&work->field_DF8, GRAPHICS_ENGINE_B, BACKGROUND_1, 0, 8, 1, 18, 3, work->field_E28, 0, 32);
-    Unknown2056570__Func_2056688(&work->field_DF8, 1);
+    TileCanvas__Init(&work->field_DF8, GRAPHICS_ENGINE_B, BACKGROUND_1, 0, 8, 1, 18, 3, work->field_E28, 0, 32);
+    TileCanvas__WriteMappings(&work->field_DF8, 1);
 
     MI_CpuCopy16(FontAnimator__Palettes[1], &((GXRgb *)VRAM_DB_BG_PLTT)[17], sizeof(FontAnimator__Palettes[1]));
 
@@ -769,7 +947,7 @@ void NameMenu__InitFontWindow(NameMenuWorker *work)
     FontWindowAnimator__Init(&fontWindow);
     FontWindowAnimator__Load1(&fontWindow, work->fontWindowPtr, 0x38, FONTWINDOWANIMATOR_ARC_WIN_SIMPLE, ARCHIVE_WIN_SIMPLE_LZ7_FILE_WIN_SIMPLE_C_BBG, PIXEL_TO_TILE(24), PIXEL_TO_TILE(56),
                               PIXEL_TO_TILE(208), PIXEL_TO_TILE(64), GRAPHICS_ENGINE_A, BACKGROUND_1, PALETTE_ROW_1, 1, 0);
-    FontWindowAnimator__Func_20599C4(&fontWindow);
+    FontWindowAnimator__ReloadGraphics(&fontWindow);
     FontWindowAnimator__Draw(&fontWindow);
     FontWindowAnimator__Release(&fontWindow);
 
@@ -871,7 +1049,7 @@ void NameMenu__ReleaseBackgrounds(NameMenuWorker *work)
 
 void NameMenu__ReleaseUnknown2056570(NameMenuWorker *work)
 {
-    Unknown2056570__Func_2056670(&work->field_DF8);
+    TileCanvas__Release(&work->field_DF8);
 
     if (work->field_E28 != NULL)
     {
@@ -894,7 +1072,7 @@ void NameMenu__Main_Loading(void)
         NameMenu__SetTextPage(sNameMenuWorkerSingleton, 2);
         for (s32 i = 0; i < 5; i++)
         {
-            NameMenu__SetUnknown(sNameMenuWorkerSingleton, i, 0);
+            NameMenu__SetTabEffect(sNameMenuWorkerSingleton, i, 0);
         }
 
         sNameMenuWorkerSingleton->state = NameMenu__State_FadeIn;
@@ -939,7 +1117,7 @@ void NameMenu__State_FadeIn(NameMenuWorker *work)
         if (VRAMSystem__GFXControl[GRAPHICS_ENGINE_B]->brightness == RENDERCORE_BRIGHTNESS_DEFAULT)
         {
             AnimatorSprite__SetAnimation(&work->aniSprites[8], 20);
-            work->field_14 = 1;
+            work->isCursorVisible = 1;
             work->state    = NameMenu__State_Active;
         }
     }
@@ -953,21 +1131,21 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
     BOOL confirmPress     = FALSE;
     BOOL backPress        = FALSE;
 
-    if (work->field_3C[0] != 2 && (work->touchAreas[0].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
+    if (work->optionState[0] != 2 && (work->touchAreas[0].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
     {
         backPress = TRUE;
         PlaySysMenuNavSfx(SYSSOUND_MENUNAV_CANCEL);
     }
     else
     {
-        if (work->field_3C[1] != 2 && (work->touchAreas[1].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
+        if (work->optionState[1] != 2 && (work->touchAreas[1].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
         {
             NameMenu__DeleteCharacter(work);
             PlaySysMenuNavSfx(SYSSOUND_MENUNAV_CANCEL);
         }
         else
         {
-            if (work->field_3C[2] != 2 && (work->touchAreas[2].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
+            if (work->optionState[2] != 2 && (work->touchAreas[2].responseFlags & TOUCHAREA_RESPONSE_40000) != 0)
             {
                 confirmPress = TRUE;
                 PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
@@ -995,8 +1173,8 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
 
                 if (work->menuSelection >= 3)
                 {
-                    u32 x = work->cursorX;
-                    u32 y = work->cursorY;
+                    u16 x = work->cursorX;
+                    u16 y = work->cursorY;
 
                     if ((padInput.btnPressRepeat & PAD_KEY_LEFT) != 0)
                     {
@@ -1025,7 +1203,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             else
                             {
-                                x--;
+                                x++;
                             }
                         } while (NameMenu__GetCharacterTable[work->textPageID](x, y) == 0xFFFF);
 
@@ -1086,7 +1264,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             selection = 2;
                         }
 
-                        while (work->field_3C[selection] == 2)
+                        while (work->optionState[selection] == 2)
                         {
                             if (selection == 2)
                                 selection = 0;
@@ -1109,7 +1287,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             else
                                 selection--;
 
-                        } while (work->field_3C[selection] == 2);
+                        } while (work->optionState[selection] == 2);
 
                         NameMenu__SetMenuSelection(work, selection);
                         PlaySysMenuNavSfx(SYSSOUND_MENUNAV_CURSOR);
@@ -1124,7 +1302,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             else
                                 selection++;
 
-                        } while (work->field_3C[selection] == 2);
+                        } while (work->optionState[selection] == 2);
 
                         NameMenu__SetMenuSelection(work, selection);
                         PlaySysMenuNavSfx(SYSSOUND_MENUNAV_CURSOR);
@@ -1132,8 +1310,8 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
 
                     if ((padInput.btnPressRepeat & PAD_KEY_UP) != 0)
                     {
-                        s32 x = 4 * selection + 1;
-                        s32 y = 4;
+                        u16 x = 4 * selection + 1;
+                        u16 y = 4;
                         while (NameMenu__GetCharacterTable[work->textPageID](x, y) == 0xFFFF)
                         {
                             if (y == 0)
@@ -1148,8 +1326,8 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
 
                     if ((padInput.btnPressRepeat & PAD_KEY_DOWN) != 0)
                     {
-                        s32 x = 4 * selection + 1;
-                        s32 y = 0;
+                        u16 x = 4 * selection + 1;
+                        u16 y = 0;
                         if (NameMenu__GetCharacterTable[work->textPageID](x, y) == 0xFFFF)
                         {
                             do
@@ -1222,7 +1400,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             PlaySysMenuNavSfx(SYSSOUND_MENUNAV_CANCEL);
                         }
                     }
-                    else if ((padInput.btnPress & PAD_BUTTON_START) != 0 && work->field_3C[2] != 2)
+                    else if ((padInput.btnPress & PAD_BUTTON_START) != 0 && work->optionState[2] != 2)
                     {
                         NameMenu__SetMenuSelection(work, 2);
                         PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
@@ -1232,7 +1410,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                 if (character < 392)
                 {
                     NameMenu__SetCharacter(work, character);
-                    work->field_34 = 16;
+                    work->pressTimer = 16;
                     PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
                 }
                 else
@@ -1263,7 +1441,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             break;
 
-                        case 0xFFFC:
+                        case 0xFFF9:
                             if (work->textPageID != 2)
                             {
                                 NameMenu__SetTextPage(work, 2);
@@ -1275,7 +1453,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             break;
 
-                        case 0xFFFB:
+                        case 0xFFF8:
                             if (work->textPageID != 3)
                             {
                                 NameMenu__SetTextPage(work, 3);
@@ -1287,7 +1465,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             break;
 
-                        case 0xFFFA:
+                        case 0xFFFC:
                             if (NameMenu__Func_215FFE8(work))
                             {
                                 PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
@@ -1298,7 +1476,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             break;
 
-                        case 0xFFF9:
+                        case 0xFFFB:
                             if (NameMenu__Func_2160028(work))
                             {
                                 PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
@@ -1309,7 +1487,7 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
                             }
                             break;
 
-                        case 0xFFF8:
+                        case 0xFFFA:
                             if (NameMenu__Func_2160068(work))
                             {
                                 PlaySysMenuNavSfx(SYSSOUND_MENUNAV_DECIDE);
@@ -1330,15 +1508,15 @@ NONMATCH_FUNC void NameMenu__State_Active(NameMenuWorker *work)
     if (confirmPress)
     {
         work->applyName = TRUE;
-        work->field_14  = 0;
-        MI_CpuFill32(work->field_3C, 2, sizeof(work->field_3C));
+        work->isCursorVisible  = 0;
+        MI_CpuFill32(work->optionState, 2, sizeof(work->optionState));
         work->state = NameMenu__State_FadeOut;
     }
     else if (backPress)
     {
         work->applyName = FALSE;
-        work->field_14  = 0;
-        MI_CpuFill32(work->field_3C, 2, sizeof(work->field_3C));
+        work->isCursorVisible  = 0;
+        MI_CpuFill32(work->optionState, 2, sizeof(work->optionState));
         work->state = NameMenu__State_FadeOut;
     }
 #else
@@ -2091,7 +2269,7 @@ void NameMenu__SetCharacter(NameMenuWorker *work, char16 character)
     work->name.text[pos] = character;
 
     NameMenu__Func_21600A8(work, pos, character);
-    NameMenu__InitName(work);
+    NameMenu__UpdateOptionStates(work);
     AnimatorSprite__SetAnimation(&work->aniSprites[19], 30);
 }
 
@@ -2105,7 +2283,7 @@ void NameMenu__DeleteCharacter(NameMenuWorker *work)
     work->name.text[pos] = '\0';
 
     NameMenu__Func_21600A8(work, pos, 0);
-    NameMenu__InitName(work);
+    NameMenu__UpdateOptionStates(work);
     AnimatorSprite__SetAnimation(&work->aniSprites[19], 30);
 }
 
@@ -2161,24 +2339,24 @@ void NameMenu__Func_21600A8(NameMenuWorker *work, u16 id, char16 character)
 
     u16 x = 16 * id;
 
-    BackgroundUnknown__CopyPixels(FontFile__GetPixels(font, 0), 2, 0, 0, 0x10, 0x10, work->field_E28, 0x12, x, 4, 0);
+    TilePixels__Copy(FontFile__GetPixels(font, 0), 2, 0, 0, 0x10, 0x10, work->field_E28, 0x12, x, 4, 0);
 
     if (character != '\0')
-        FontFile__Func_2052B7C(font, character, 0, work->field_E28, 0x12, 3, x, 4, 0, 0, 1);
+        FontFile__DrawCharacter(font, character, 0, work->field_E28, 0x12, 3, x, 4, 0, 0, 1);
 
-    Unknown2056570__Func_2056958(&work->field_DF8, 2 * id, 0, 2 * (id + 1) - 1, 2);
+    TileCanvas__MarkDirty(&work->field_DF8, 2 * id, 0, 2 * (id + 1) - 1, 2);
 }
 
 void NameMenu__DrawCharacterCursor(NameMenuWorker *work)
 {
-    Unknown2056570__Func_2056A58(&work->field_DF8);
-    Unknown2056570__Func_2056A94(&work->field_DF8);
+    TileCanvas__StoreAll(&work->field_DF8);
+    TileCanvas__UploadDirty(&work->field_DF8);
 
     AnimatorSprite *ani22 = &work->aniSprites[22];
     AnimatorSprite__ProcessAnimationFast(ani22);
     AnimatorSprite__DrawFrame(ani22);
 
-    if (work->field_14)
+    if (work->isCursorVisible)
     {
         s32 pos = work->nameLength;
         if (pos >= SAVEGAME_MAX_NAME_LEN)
@@ -2192,9 +2370,81 @@ void NameMenu__DrawCharacterCursor(NameMenuWorker *work)
     }
 }
 
-NONMATCH_FUNC void NameMenu__InitName(NameMenuWorker *work){
 #ifdef NON_MATCHING
+#define NAMEMENU_OPTION_COUNT    3      // back, delete and confirm
+#define NAMEMENU_OPTION_ENABLED  0      // the values of optionState: the first animation of the option is added to them
+#define NAMEMENU_OPTION_TOUCHED  1
+#define NAMEMENU_OPTION_DISABLED 2
+#define NAMEMENU_TAB_COUNT       5      // the tabs above the characters
+#define NAMEMENU_TAB_NONE        6      // no tab
+#define NAMEMENU_PAGE_COUNT      7      // the pages: two of the tabs have two
+#define NAMEMENU_NO_CHARACTER    0xFFFF // a place of the page with nothing in it
+#define NAMEMENU_CHARACTER_BLANK 0xB6   // the font's character that counts as none
 
+#define NAMEMENU_ANI_TAB          17 // the first animation of the tabs, two for each one
+#define NAMEMENU_ANI_CURSOR       56
+#define NAMEMENU_SPRITE_TAB       7  // aniSprites: the tabs
+#define NAMEMENU_SPRITE_EFFECT    12 // what lights up around each tab
+#define NAMEMENU_SPRITE_L         17 // the L and R buttons beside the tabs
+#define NAMEMENU_SPRITE_R         18
+#define NAMEMENU_SPRITE_CHARACTER 20 // the cursor on the characters
+#define NAMEMENU_SPRITE_PRESSED   21 // and the flash of the one that was chosen
+#define NAMEMENU_SPRITE_OPTION    23 // the three options
+#define NAMEMENU_SPRITE_CURSOR    26 // the cursor on the options
+
+#define NAMEMENU_WOBBLE_DURATION 32 // frames a tab swings for
+#define NAMEMENU_WOBBLE_SWING    8  // frames of each swing to a side and back
+#define NAMEMENU_PRESS_DURATION  16 // frames of the flash
+#define NAMEMENU_REPEAT_MASK     0xF // L and R change the tab every 16 frames while they are held
+
+#define NAMEMENU_LR_Y      40 // where L and R are
+#define NAMEMENU_R_X       240
+#define NAMEMENU_OPTION_X  20 // where the options are, and from one to the next
+#define NAMEMENU_OPTION_Y  160
+#define NAMEMENU_OPTION_DX 72
+
+// The tab a page is in
+RUSH_INLINE s32 GetNameMenuTab(s32 page)
+{
+    return page < NAMEMENU_PAGE_COUNT ? NameMenu__tabOfPage[page] : NAMEMENU_TAB_NONE;
+}
+
+// Advances a sprite and draws it
+RUSH_INLINE void DrawNameMenuSprite(AnimatorSprite *animator)
+{
+    AnimatorSprite__ProcessAnimationFast(animator);
+    AnimatorSprite__DrawFrame(animator);
+}
+#endif
+
+// Enables or disables the delete and confirm options for the name there is
+NONMATCH_FUNC void NameMenu__UpdateOptionStates(NameMenuWorker *work)
+{
+#ifdef NON_MATCHING
+    BOOL hasText = FALSE;
+
+    work->optionState[1] = work->nameLength > 0 ? NAMEMENU_OPTION_ENABLED : NAMEMENU_OPTION_DISABLED;
+
+    for (s32 i = 0; i < SAVEGAME_MAX_NAME_LEN; i++)
+    {
+        if (work->name.text[i] != '\0' && work->name.text[i] != NAMEMENU_CHARACTER_BLANK)
+        {
+            hasText = TRUE;
+            break;
+        }
+    }
+
+    work->optionState[2] = hasText && work->nameLength > 0 ? NAMEMENU_OPTION_ENABLED : NAMEMENU_OPTION_DISABLED;
+
+    // The option that is selected may be disabled now: the one before it is taken. With the cursor on the characters
+    // (menuSelection 4) the original looks for it all the same, and reads the words that follow optionState.
+    const u32 *states = (const u32 *)((u8 *)work + offsetof(NameMenuWorker, optionState));
+    s32 selection     = work->menuSelection;
+    while (states[selection] >= NAMEMENU_OPTION_DISABLED)
+        selection--;
+
+    if (work->menuSelection != selection)
+        NameMenu__SetMenuSelection(work, selection);
 #else
     // clang-format off
 	push {r4, lr}
@@ -2265,10 +2515,25 @@ _02160210:
 #endif
 }
 
-NONMATCH_FUNC void NameMenu__Func_2160218(NameMenuWorker *work, s32 a2)
+// The angle of a tab that was just chosen: it swings to both sides, less each time
+NONMATCH_FUNC u16 NameMenu__GetTabWobbleAngle(NameMenuWorker *work, u32 timer)
 {
 #ifdef NON_MATCHING
+    if (timer >= NAMEMENU_WOBBLE_DURATION)
+        return 0;
 
+    fx32 maxAngle = InterpolateLinear(FX32_FROM_WHOLE(FLOAT_DEG_TO_IDX(40.0)), FX32_FROM_WHOLE(FLOAT_DEG_TO_IDX(4.0)), NAMEMENU_WOBBLE_DURATION, timer);
+
+    s32 swing    = FX_DivS32(timer, NAMEMENU_WOBBLE_SWING);
+    s32 progress = (s32)timer - swing * NAMEMENU_WOBBLE_SWING;
+    if (progress >= NAMEMENU_WOBBLE_SWING / 2)
+        progress = NAMEMENU_WOBBLE_SWING - progress;
+
+    s32 angle = FX32_TO_WHOLE(InterpolateLinear(0, maxAngle, NAMEMENU_WOBBLE_SWING / 2, progress));
+    if ((swing & 1) != 0)
+        angle = -angle;
+
+    return angle;
 #else
     // clang-format off
 	push {r4, r5, r6, lr}
@@ -2283,7 +2548,7 @@ _02160224:
 	lsl r1, r1, #0xe
 	mov r2, #0x20
 	mov r3, r5
-	bl Unknown2051334__Func_20516B8
+	bl InterpolateLinear
 	mov r6, r0
 	mov r0, r5
 	mov r1, #8
@@ -2299,7 +2564,7 @@ _0216024A:
 	mov r0, #0
 	mov r1, r6
 	mov r2, #4
-	bl Unknown2051334__Func_20516B8
+	bl InterpolateLinear
 	asr r1, r0, #0xc
 	mov r0, #1
 	tst r0, r4
@@ -2314,9 +2579,12 @@ _0216025E:
 #endif
 }
 
-NONMATCH_FUNC void NameMenu__UpdateTextPage(NameMenuWorker *work, s32 page){
+// Shows the first page of a tab, if it isn't the one it has
+NONMATCH_FUNC void NameMenu__UpdateTextPage(NameMenuWorker *work, s32 tab)
+{
 #ifdef NON_MATCHING
-
+    if (GetNameMenuTab(work->textPageID) != tab)
+        NameMenu__SetTextPage(work, NameMenu__firstPageOfTab[tab]);
 #else
     // clang-format off
 	push {r3, lr}
@@ -2324,7 +2592,7 @@ NONMATCH_FUNC void NameMenu__UpdateTextPage(NameMenuWorker *work, s32 page){
 	cmp r2, #7
 	bge _02160278
 	lsl r3, r2, #2
-	ldr r2, =_02161A28
+	ldr r2, =NameMenu__tabOfPage
 	ldr r2, [r2, r3]
 	b _0216027A
 _02160278:
@@ -2333,7 +2601,7 @@ _0216027A:
 	cmp r2, r1
 	beq _02160288
 	lsl r2, r1, #2
-	ldr r1, =_021619E4
+	ldr r1, =NameMenu__firstPageOfTab
 	ldr r1, [r1, r2]
 	bl NameMenu__SetTextPage
 _02160288:
@@ -2344,10 +2612,37 @@ _02160288:
 #endif
 }
 
+// Shows a page of characters
 NONMATCH_FUNC void NameMenu__SetTextPage(NameMenuWorker *work, s32 page)
 {
 #ifdef NON_MATCHING
+    if (work->textPageID == page)
+        return;
 
+    s32 prevTab = GetNameMenuTab(work->textPageID);
+    s32 tab     = GetNameMenuTab(page);
+    if (prevTab != tab)
+    {
+        if (prevTab < NAMEMENU_TAB_COUNT)
+            AnimatorSprite__SetAnimation(&work->aniSprites[prevTab + NAMEMENU_SPRITE_TAB], NAMEMENU_ANI_TAB + 2 * prevTab);
+
+        work->tabTimer[tab] = 1;
+        if (work->state == NULL)
+        {
+            work->tabTimer[tab] = 0;
+            AnimatorSprite__SetAnimation(&work->aniSprites[tab + NAMEMENU_SPRITE_TAB], NAMEMENU_ANI_TAB + 2 * tab);
+        }
+    }
+
+    if (NameMenu__ChangePageVariantTable[page] != NULL)
+        NameMenu__ChangePageVariantTable[page](work, TRUE);
+
+    work->textPageID = page;
+
+    if (work->menuSelection >= NAMEMENU_OPTION_COUNT && NameMenu__GetCharacterTable[work->textPageID](work->cursorX, work->cursorY) == NAMEMENU_NO_CHARACTER)
+        NameMenu__SetCharacterSelection(work, 1, 0);
+
+    DrawBackground(&work->backgrounds[work->textPageID + 1]);
 #else
     // clang-format off
 	push {r4, r5, r6, lr}
@@ -2359,7 +2654,7 @@ NONMATCH_FUNC void NameMenu__SetTextPage(NameMenuWorker *work, s32 page)
 	cmp r0, #7
 	bge _021602AC
 	lsl r1, r0, #2
-	ldr r0, =_02161A28
+	ldr r0, =NameMenu__tabOfPage
 	ldr r1, [r0, r1]
 	b _021602AE
 _021602AC:
@@ -2367,7 +2662,7 @@ _021602AC:
 _021602AE:
 	cmp r6, #7
 	bge _021602BA
-	ldr r0, =_02161A28
+	ldr r0, =NameMenu__tabOfPage
 	lsl r2, r6, #2
 	ldr r4, [r0, r2]
 	b _021602BC
@@ -2463,7 +2758,7 @@ void NameMenu__SetCharacterSelection(NameMenuWorker *work, s32 x, s32 y)
     work->cursorX       = x;
     work->cursorY       = y;
     work->menuSelection = 4;
-    work->field_34      = 0;
+    work->pressTimer      = 0;
 
     AnimatorSprite__SetAnimation(&work->aniSprites[20], 31);
 }
@@ -2510,7 +2805,7 @@ void NameMenu__ChangePageVariant_ENG_Upper(NameMenuWorker *work, s32 a2)
     }
 }
 
-void NameMenu__SetUnknown(NameMenuWorker *work, s32 id, BOOL flag)
+void NameMenu__SetTabEffect(NameMenuWorker *work, s32 id, BOOL flag)
 {
     AnimatorSprite *animator = &work->aniSprites[id + 12];
 
@@ -2546,10 +2841,91 @@ BOOL NameMenu__DrawMenuInitial(NameMenuWorker *work)
     return pageDone && optionsDone;
 }
 
-NONMATCH_FUNC BOOL NameMenu__DrawPageSelectionsInitial(NameMenuWorker *work, s32 timer)
+// Draws the tabs while they come in, one after the other. Returns TRUE once they are all in their places.
+NONMATCH_FUNC BOOL NameMenu__DrawPageSelectionsInitial(NameMenuWorker *work, u32 timer)
 {
 #ifdef NON_MATCHING
+    BOOL done = timer >= 45;
 
+    u32 delay = 0;
+    for (s32 i = 0; i < NAMEMENU_TAB_COUNT; i++)
+    {
+        AnimatorSprite *aniTab    = &work->aniSprites[i + NAMEMENU_SPRITE_TAB];
+        AnimatorSprite *aniEffect = &work->aniSprites[i + NAMEMENU_SPRITE_EFFECT];
+        s32 tabTimer              = timer - delay;
+        delay += 7;
+
+        aniEffect->pos.x = NameMenu__tabPositions[i].x;
+        aniTab->pos.x    = aniEffect->pos.x;
+        aniEffect->pos.y = NameMenu__tabPositions[i].y;
+        aniTab->pos.y    = aniEffect->pos.y;
+
+        if (tabTimer >= 16 + NAMEMENU_WOBBLE_DURATION)
+        {
+            DrawNameMenuSprite(aniTab);
+            DrawNameMenuSprite(aniEffect);
+        }
+        else if (tabTimer < 0)
+        {
+            AnimatorSprite__ProcessAnimationFast(aniTab);
+            AnimatorSprite__DrawFrameRotoZoom(aniTab, FLOAT_TO_FX32(0.25), FLOAT_TO_FX32(0.25), 0);
+        }
+        else
+        {
+            if (tabTimer < 16)
+            {
+                fx32 scale = InterpolateEased(FLOAT_TO_FX32(0.25), FLOAT_TO_FX32(1.0), 16, tabTimer, FLOAT_TO_FX32(1.0));
+                AnimatorSprite__ProcessAnimationFast(aniTab);
+                AnimatorSprite__DrawFrameRotoZoom(aniTab, scale, scale, 0);
+            }
+            else
+            {
+                work->tabTimer[i] = tabTimer - 16;
+                u16 angle         = NameMenu__GetTabWobbleAngle(work, work->tabTimer[i]);
+                AnimatorSprite__ProcessAnimationFast(aniTab);
+                AnimatorSprite__DrawFrameRotoZoom(aniTab, FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(1.0), angle);
+
+                work->tabTimer[i]++;
+                if (work->tabTimer[i] >= NAMEMENU_WOBBLE_DURATION)
+                    work->tabTimer[i] = 0;
+            }
+
+            if (tabTimer == 8)
+                NameMenu__SetTabEffect(work, i, TRUE);
+
+            if (tabTimer >= 8)
+                DrawNameMenuSprite(aniEffect);
+        }
+    }
+
+    if (timer >= 21)
+    {
+        AnimatorSprite *aniL = &work->aniSprites[NAMEMENU_SPRITE_L];
+        AnimatorSprite *aniR = &work->aniSprites[NAMEMENU_SPRITE_R];
+
+        aniL->pos.y = NAMEMENU_LR_Y;
+        aniR->pos.y = NAMEMENU_LR_Y;
+
+        // They come in from both sides of the screen.
+        s32 offset = 0;
+        timer -= 21;
+        if (timer < 16)
+        {
+            offset = InterpolateEased(32, 0, 16, timer, FLOAT_TO_FX32(1.0));
+            done   = FALSE;
+        }
+
+        aniL->pos.x = -offset;
+        aniR->pos.x = NAMEMENU_R_X + offset;
+        DrawNameMenuSprite(aniL);
+        DrawNameMenuSprite(aniR);
+    }
+    else
+    {
+        done = FALSE;
+    }
+
+    return done;
 #else
     // clang-format off
 	push {r4, r5, r6, r7, lr}
@@ -2569,7 +2945,7 @@ _021604D2:
 	mov r1, #0xa3
 	str r0, [sp, #0x1c]
 	str r0, [sp, #0x10]
-	ldr r0, =_021619F8
+	ldr r0, =NameMenu__tabPositions
 	ldr r7, [sp, #4]
 	str r0, [sp, #0xc]
 	lsl r1, r1, #2
@@ -2647,7 +3023,7 @@ _0216056A:
 	lsl r1, r1, #0xc
 	mov r2, #0x10
 	mov r3, r5
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r1, #0
 	str r0, [sp, #0x24]
 	mov r0, r4
@@ -2668,7 +3044,7 @@ _0216059C:
 	ldr r1, =0x00000D1C
 	ldr r0, [sp, #4]
 	ldr r1, [r7, r1]
-	bl NameMenu__Func_2160218
+	bl NameMenu__GetTabWobbleAngle
 	mov r1, #0
 	str r0, [sp, #0x28]
 	mov r0, r4
@@ -2699,7 +3075,7 @@ _021605E4:
 	ldr r0, [sp, #4]
 	ldr r1, [sp, #0x1c]
 	mov r2, #1
-	bl NameMenu__SetUnknown
+	bl NameMenu__SetTabEffect
 _021605F2:
 	cmp r5, #8
 	blo _02160606
@@ -2751,7 +3127,7 @@ _02160646:
 	mov r0, #0x20
 	mov r1, #0
 	mov r2, #0x10
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r1, #0
 	str r1, [sp, #0x14]
 _0216065C:
@@ -2784,10 +3160,37 @@ _0216068A:
 #endif
 }
 
-NONMATCH_FUNC BOOL NameMenu__DrawMenuOptionsInitial(NameMenuWorker *work, s32 timer)
+// Draws the options while they come up from below, one after the other. Returns TRUE when it is over.
+NONMATCH_FUNC BOOL NameMenu__DrawMenuOptionsInitial(NameMenuWorker *work, u32 timer)
 {
 #ifdef NON_MATCHING
+    s16 x     = NAMEMENU_OPTION_X;
+    u32 delay = 28;
+    for (s32 i = 0; i < NAMEMENU_OPTION_COUNT; i++)
+    {
+        if (delay <= timer)
+        {
+            AnimatorSprite *aniOption = &work->aniSprites[i + NAMEMENU_SPRITE_OPTION];
 
+            aniOption->pos.x = x;
+
+            u32 progress = timer - delay;
+            if (progress < 8)
+                aniOption->pos.y = NAMEMENU_OPTION_Y + InterpolateEased(64, 0, 8, progress, FLOAT_TO_FX32(2.0));
+            else
+                aniOption->pos.y = NAMEMENU_OPTION_Y;
+
+            if (aniOption->animID != 0)
+                AnimatorSprite__SetAnimation(aniOption, 3 * i);
+
+            DrawNameMenuSprite(aniOption);
+        }
+
+        x += NAMEMENU_OPTION_DX;
+        delay += 4;
+    }
+
+    return timer >= 48;
 #else
     // clang-format off
 	push {r4, r5, r6, r7, lr}
@@ -2826,7 +3229,7 @@ _021606D0:
 	mov r0, #0x40
 	mov r1, #0
 	mov r2, #8
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	add r0, #0xa0
 _021606E2:
 	strh r0, [r4, #0xa]
@@ -2873,10 +3276,47 @@ _0216072A:
 #endif
 }
 
+// Draws the menu's sprites
 NONMATCH_FUNC void NameMenu__DrawMenu(NameMenuWorker *work)
 {
 #ifdef NON_MATCHING
+    if (NameMenu__DrawPageVariantTable[work->textPageID] != NULL)
+        NameMenu__DrawPageVariantTable[work->textPageID](work);
 
+    NameMenu__DrawPageSelections(work);
+    NameMenu__DrawCharacterCursor(work);
+    NameMenu__DrawMenuOptions(work);
+
+    if (work->isCursorVisible && work->menuSelection >= NAMEMENU_OPTION_COUNT)
+    {
+        AnimatorSprite *aniCharacter = &work->aniSprites[NAMEMENU_SPRITE_CHARACTER];
+        aniCharacter->pos.x          = 16 * work->cursorX + 32;
+        aniCharacter->pos.y          = 16 * work->cursorY + 72;
+        DrawNameMenuSprite(aniCharacter);
+
+        if (work->pressTimer != 0)
+        {
+            AnimatorSprite *aniPressed = &work->aniSprites[NAMEMENU_SPRITE_PRESSED];
+            aniPressed->pos.x          = aniCharacter->pos.x;
+            aniPressed->pos.y          = aniCharacter->pos.y;
+
+            if (work->pressTimer == NAMEMENU_PRESS_DURATION)
+            {
+                aniPressed->spriteType = GX_OAM_MODE_NORMAL;
+                NameMenu__SetupBlending(work, 16);
+            }
+            else
+            {
+                aniPressed->spriteType = GX_OAM_MODE_XLU;
+                NameMenu__SetupBlending(work, InterpolateEased(16, 0, NAMEMENU_PRESS_DURATION, NAMEMENU_PRESS_DURATION - work->pressTimer, FLOAT_TO_FX32(1.0)));
+            }
+
+            DrawNameMenuSprite(aniPressed);
+        }
+    }
+
+    if (work->pressTimer != 0)
+        work->pressTimer--;
 #else
     // clang-format off
 	push {r3, r4, r5, r6, lr}
@@ -2949,7 +3389,7 @@ _021607B6:
 	mov r1, #0
 	mov r2, r0
 	sub r3, r0, r3
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	lsl r0, r0, #0x10
 	lsr r1, r0, #0x10
 	mov r0, r5
@@ -3051,9 +3491,51 @@ void NameMenu__DrawPageVariants_ENG(NameMenuWorker *work)
     AnimatorSprite__DrawFrame(ani3);
 }
 
-NONMATCH_FUNC void NameMenu__DrawPageSelections(NameMenuWorker *work){
+// Draws the tabs, and the L and R beside them
+NONMATCH_FUNC void NameMenu__DrawPageSelections(NameMenuWorker *work)
+{
 #ifdef NON_MATCHING
+    for (s32 i = 0; i < NAMEMENU_TAB_COUNT; i++)
+    {
+        AnimatorSprite *aniTab    = &work->aniSprites[i + NAMEMENU_SPRITE_TAB];
+        AnimatorSprite *aniEffect = &work->aniSprites[i + NAMEMENU_SPRITE_EFFECT];
 
+        aniTab->pos.x    = NameMenu__tabPositions[i].x;
+        aniTab->pos.y    = NameMenu__tabPositions[i].y;
+        aniEffect->pos.x = aniTab->pos.x;
+        aniEffect->pos.y = aniTab->pos.y;
+        DrawNameMenuSprite(aniEffect);
+
+        if (work->tabTimer[i] == 0)
+        {
+            DrawNameMenuSprite(aniTab);
+        }
+        else
+        {
+            u32 timer = work->tabTimer[i] - 1;
+            if (timer == 0)
+                AnimatorSprite__SetAnimation(aniTab, NAMEMENU_ANI_TAB + 1 + 2 * i);
+
+            u16 angle = NameMenu__GetTabWobbleAngle(work, timer);
+            AnimatorSprite__ProcessAnimationFast(aniTab);
+            AnimatorSprite__DrawFrameRotoZoom(aniTab, FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(1.0), angle);
+
+            if (work->tabTimer[i] < NAMEMENU_WOBBLE_DURATION)
+                work->tabTimer[i]++;
+            else
+                work->tabTimer[i] = 0;
+        }
+    }
+
+    AnimatorSprite *aniL = &work->aniSprites[NAMEMENU_SPRITE_L];
+    aniL->pos.x          = 0;
+    aniL->pos.y          = NAMEMENU_LR_Y;
+    DrawNameMenuSprite(aniL);
+
+    AnimatorSprite *aniR = &work->aniSprites[NAMEMENU_SPRITE_R];
+    aniR->pos.x          = NAMEMENU_R_X;
+    aniR->pos.y          = NAMEMENU_LR_Y;
+    DrawNameMenuSprite(aniR);
 #else
     // clang-format off
 	push {r4, r5, r6, r7, lr}
@@ -3069,7 +3551,7 @@ NONMATCH_FUNC void NameMenu__DrawPageSelections(NameMenuWorker *work){
 	lsl r1, r1, #2
 	mov r0, r5
 	add r0, r0, r1
-	ldr r7, =_021619F8
+	ldr r7, =NameMenu__tabPositions
 	str r0, [sp, #0x10]
 _02160926:
 	mov r0, #0xaf
@@ -3124,7 +3606,7 @@ _02160980:
 _02160990:
 	ldr r0, [sp]
 	mov r1, r6
-	bl NameMenu__Func_2160218
+	bl NameMenu__GetTabWobbleAngle
 	mov r1, #0
 	mov r6, r0
 	mov r0, r4
@@ -3198,9 +3680,44 @@ _021609CC:
 #endif
 }
 
-NONMATCH_FUNC void NameMenu__DrawMenuOptions(NameMenuWorker *work){
+// Draws the three options and the cursor on the selected one
+NONMATCH_FUNC void NameMenu__DrawMenuOptions(NameMenuWorker *work)
+{
 #ifdef NON_MATCHING
+    s16 x = NAMEMENU_OPTION_X;
+    for (s32 i = 0; i < NAMEMENU_OPTION_COUNT; i++)
+    {
+        AnimatorSprite *aniOption = &work->aniSprites[i + NAMEMENU_SPRITE_OPTION];
+        u32 responseFlags         = work->touchAreas[i].responseFlags;
 
+        aniOption->pos.x = x;
+        aniOption->pos.y = NAMEMENU_OPTION_Y;
+
+        u16 state = work->optionState[i];
+        if (state != NAMEMENU_OPTION_DISABLED)
+        {
+            if ((responseFlags & TOUCHAREA_RESPONSE_CHECK_RECT2) == 0 && (responseFlags & TOUCHAREA_RESPONSE_IN_BOUNDS) != 0)
+                state = NAMEMENU_OPTION_TOUCHED;
+            else
+                state = NAMEMENU_OPTION_ENABLED;
+        }
+
+        u16 anim = state + 3 * i;
+        if (anim != aniOption->animID)
+            AnimatorSprite__SetAnimation(aniOption, anim);
+
+        DrawNameMenuSprite(aniOption);
+
+        if (i == work->menuSelection)
+        {
+            AnimatorSprite *aniCursor = &work->aniSprites[NAMEMENU_SPRITE_CURSOR];
+            aniCursor->pos.x          = aniOption->pos.x;
+            aniCursor->pos.y          = aniOption->pos.y;
+            DrawNameMenuSprite(aniCursor);
+        }
+
+        x += NAMEMENU_OPTION_DX;
+    }
 #else
     // clang-format off
 	push {r3, r4, r5, r6, r7, lr}
@@ -3314,17 +3831,72 @@ _02160ADE:
 #endif
 }
 
-NONMATCH_FUNC BOOL NameMenu__CheckPageChange(NameMenuWorker *work)
+// The tab that L, R or the touch screen ask for, or NAMEMENU_TAB_NONE if it is the one there is
+NONMATCH_FUNC s32 NameMenu__CheckPageChange(NameMenuWorker *work)
 {
 #ifdef NON_MATCHING
+    s32 currentTab = NameMenu__tabOfPage[work->textPageID];
+    s32 tab        = currentTab;
 
+    if ((padInput.btnDown & PAD_BUTTON_R) != 0)
+    {
+        if ((padInput.btnPress & PAD_BUTTON_R) != 0)
+            work->pageRepeatTimer = 0;
+
+        if ((work->pageRepeatTimer & NAMEMENU_REPEAT_MASK) == 0)
+        {
+            if (tab >= NAMEMENU_TAB_COUNT - 1)
+                tab = 0;
+            else
+                tab++;
+        }
+
+        work->pageRepeatTimer++;
+    }
+    else if ((padInput.btnDown & PAD_BUTTON_L) != 0)
+    {
+        if ((padInput.btnPress & PAD_BUTTON_L) != 0)
+            work->pageRepeatTimer = 0;
+
+        if ((work->pageRepeatTimer & NAMEMENU_REPEAT_MASK) == 0)
+        {
+            if (tab == 0)
+                tab = NAMEMENU_TAB_COUNT - 1;
+            else
+                tab--;
+        }
+
+        work->pageRepeatTimer++;
+    }
+
+    if (IsTouchInputEnabled() && TOUCH_HAS_PUSH(touchInput.flags))
+    {
+        u32 touchX = touchInput.push.x;
+        u32 touchY = touchInput.push.y - 32;
+        u16 left   = 17;
+        for (s32 i = 0; i < NAMEMENU_TAB_COUNT; i++)
+        {
+            if (touchX - left < 45 && touchY < 32)
+            {
+                tab = i;
+                break;
+            }
+
+            left += 45;
+        }
+    }
+
+    if (tab == currentTab)
+        tab = NAMEMENU_TAB_NONE;
+
+    return tab;
 #else
     // clang-format off
 	push {r4, r5, r6, lr}
 	ldr r1, [r0, #8]
 	mov r3, #1
 	lsl r2, r1, #2
-	ldr r1, =_02161A28
+	ldr r1, =NameMenu__tabOfPage
 	ldr r6, =padInput
 	ldr r4, [r1, r2]
 	ldrh r1, [r6, #0]
@@ -3485,7 +4057,7 @@ NONMATCH_FUNC s32 NameMenu__GetMenuSelectionFromTouch(NameMenuWorker *work)
     u32 offsetX = 20;
     for (i = 0; i < 3; i++)
     {
-        if (work->field_3C[i] != 2 && (u32)(touchX - (u16)offsetX) < 68 && touchY < 20)
+        if (work->optionState[i] != 2 && (u32)(touchX - (u16)offsetX) < 68 && touchY < 20)
         {
             return i;
         }

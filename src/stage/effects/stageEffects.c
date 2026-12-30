@@ -84,6 +84,15 @@
 // TEMP
 // --------------------
 
+#ifdef NON_MATCHING
+u8 RegularShield__matList[] = { 0, 4, 5, 1, 2, 3 };
+u8 RegularShield__shpList[] = { 3, 4, 5, 2, 0, 1 };
+
+u8 MagnetShield__matList[] = { 4, 5, 6, 7, 2, 1, 3, 0, 8 };
+u8 MagnetShield__shpList[] = { 1, 2, 3, 4, 5, 6, 0, 7, 8 };
+
+FXMatrix33 PlayerTrail__mtxIdentity = { 0x1000, 0x0000, 0x0000, 0x0000, 0x1000, 0x0000, 0x0000, 0x0000, 0x1000 };
+#else
 NOT_DECOMPILED u8 RegularShield__matList[];
 NOT_DECOMPILED u8 RegularShield__shpList[];
 
@@ -91,6 +100,7 @@ NOT_DECOMPILED u8 MagnetShield__matList[];
 NOT_DECOMPILED u8 MagnetShield__shpList[];
 
 NOT_DECOMPILED FXMatrix33 PlayerTrail__mtxIdentity;
+#endif
 
 // --------------------
 // FUNCTION DECLS
@@ -1889,7 +1899,9 @@ NONMATCH_FUNC void EffectPlayerTrail_Draw(void)
                 }
                 else
                 {
-                    alpha = work->unknownAlpha - FX_DivS32((work->unknownAlpha - work->startAlpha) * n, timeNow);
+                    // the alpha is read again after the division
+                    fx32 step = FX_DivS32((work->unknownAlpha - work->startAlpha) * n, timeNow);
+                    alpha     = work->unknownAlpha - step;
                 }
             }
             else
@@ -1900,7 +1912,9 @@ NONMATCH_FUNC void EffectPlayerTrail_Draw(void)
                 }
                 else
                 {
-                    alpha = work->startAlpha - FX_DivS32((work->startAlpha - work->endAlpha) * (n - timeNow), nodeCount - timeNow);
+                    // the alpha is read again after the division
+                    fx32 step = FX_DivS32((work->startAlpha - work->endAlpha) * (n - timeNow), nodeCount - timeNow);
+                    alpha     = work->startAlpha - step;
                 }
             }
 
@@ -2440,7 +2454,7 @@ NONMATCH_FUNC void EffectMagnetShield_State_Active(EffectShield *work)
         else
             work->alpha = FLOAT_TO_FX32(17.0);
 
-        NNS_G3dMdlSetMdlAlpha((NNSG3dResMdl *)work->objWork.obj_3des->resource, 4, FX32_TO_WHOLE(work->alpha) & 0x1F);
+        NNS_G3dMdlSetMdlAlpha(work->objWork.obj_3des->ani.pResMdl, 4, FX32_TO_WHOLE(work->alpha) & 0x1F);
 
         MTX_RotZ33(work->objWork.obj_3des->ani.work.rotation.nnMtx, SinFX((s32)work->field_79C), CosFX((s32)work->field_79C));
 

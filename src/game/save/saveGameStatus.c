@@ -110,7 +110,7 @@ NONMATCH_FUNC void SaveGame__SetSolEmeraldCollected(SaveBlockStage *work, u8 id)
 
     if (missionState < MISSION_STATE_BEATEN)
     {
-        work->missionState[div] = missionState & ~(3 << shift);
+        work->missionState[div] &= ~(3 << shift);
         work->missionState[div] |= (u8)(MISSION_STATE_BEATEN << shift);
     }
 #else

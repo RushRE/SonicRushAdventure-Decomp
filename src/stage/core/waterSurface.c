@@ -424,7 +424,7 @@ NONMATCH_FUNC void WaterSurface_Process_Zone3(void)
                 flag = TRUE;
             }
 
-            if (!flagA1 || flagA2)
+            if (!flagB1 || flagB2)
             {
                 SetPaletteAnimationTarget(&control->aniPaletteFG[i], PALETTE_MODE_SUB_BG, VRAMKEY_TO_ADDR(0x4000));
                 DrawAnimatedPalette(&control->aniPaletteFG[i]);
@@ -453,7 +453,7 @@ NONMATCH_FUNC void WaterSurface_Process_Zone3(void)
 
         if (CheckPaletteAnimationIsValid(&control->aniPaletteBG[i]))
         {
-            if (!flagA1 || flagA2)
+            if (!flagB1 || flagB2)
             {
                 SetPaletteAnimationTarget(&control->aniPaletteBG[i], PALETTE_MODE_SPRITE, VRAM_BG_PLTT);
                 DrawAnimatedPalette(&control->aniPaletteBG[i]);
@@ -463,7 +463,7 @@ NONMATCH_FUNC void WaterSurface_Process_Zone3(void)
                 flag = TRUE;
             }
 
-            if (!flagA1 || flagA2)
+            if (!flagB1 || flagB2)
             {
                 SetPaletteAnimationTarget(&control->aniPaletteBG[i], PALETTE_MODE_SPRITE, VRAM_DB_BG_PLTT);
                 DrawAnimatedPalette(&control->aniPaletteBG[i]);
@@ -926,9 +926,9 @@ NONMATCH_FUNC void InitUnderwaterPalette(u16 *palettePtr, u32 count)
     {
         GXRgb color = *palettePtr;
 
-        s16 r = MATH_MAX(((color & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT) - 10, 0) << 8;
-        s16 g = MATH_MAX(((color & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT) - 1, 0) << 8;
-        s16 b = MATH_MAX(((color & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT), 0) << 8;
+        s8 r = MATH_MAX(((color & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT) - 10, 0);
+        s8 g = MATH_MAX(((color & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT) - 1, 0);
+        s8 b = MATH_MAX(((color & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT), 0);
 
         *palettePtr = GX_RGB(r, g, b);
 

@@ -57,9 +57,9 @@ void ObjDraw__TintPaletteColors(u32 row, u32 start, u32 end, s16 iR, s16 iG, s16
 void ObjDraw__PaletteTex__Init(NNSG3dResFileHeader *fileData, PaletteTexture *paletteTex);
 void ObjDraw__PaletteTex__Release(PaletteTexture *paletteTex);
 void ObjDraw__PaletteTex__Process(PaletteTexture *paletteTex, s16 iR, s16 iG, s16 iB);
-u8 ObjDrawGetRowForID(u8 id);
-GXRgb *ObjDrawGetPaletteForID(u8 id);
-GXRgb *ObjDraw__GetHWPaletteRow(u8 id);
+u8 ObjDrawGetRowForID(s16 id);
+GXRgb *ObjDrawGetPaletteForID(s16 id);
+GXRgb *ObjDraw__GetHWPaletteRow(u16 id);
 void ObjDraw__ChangeColors(GXRgb *colorDst, GXRgb *colorSrc1, GXRgb *colorSrc2, s32 count, u16 tint);
 void ObjDraw__TintColorArray(GXRgb *colorDst, GXRgb *colorSrc, s16 iR, s16 iG, s16 iB, s16 count);
 

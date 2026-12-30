@@ -5,7 +5,7 @@
 #include <hub/hubAudio.h>
 #include <game/graphics/paletteAnimation.h>
 #include <game/file/fsRequest.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // resources
 #include <resources/narc/vi_act_lz7.h>
@@ -843,7 +843,7 @@ void CViMap::Main_ConstructionCutscene(void)
                 }
                 else
                 {
-                    work->materialRadius[i] = Unknown2051334__Func_2051534(256, 48, 98, timer, FLOAT_TO_FX32(2.0));
+                    work->materialRadius[i] = InterpolateEased(256, 48, 98, timer, FLOAT_TO_FX32(2.0));
                 }
                 timer -= offset;
             }
@@ -1285,7 +1285,7 @@ void CViMap::InitUnknown2056FDC(CViMap *work)
 {
     work->unknownStartX = 0;
     work->unknownStartY = 0;
-    Unknown2056FDC__Init(&work->unknown);
+    SpritePicture__Init(&work->unknown);
 }
 
 void CViMap::LoadUnknown2056FDC(CViMap *work, u16 id)
@@ -1309,14 +1309,14 @@ void CViMap::LoadUnknown2056FDC(CViMap *work, u16 id)
     work->mapBack.CopyToCanvas(canvasPixels, 0, 0, canvasWidth, canvasHeight);
     work->mapBack.ReleaseImageBlitter();
 
-    Unknown2056FDC__Func_2057004(&work->unknown, GRAPHICS_ENGINE_B, TRUE, canvasPixels, canvasWidth, canvasHeight, work->mapBack.GetCanvasPalette(), 256);
-    work->unknown.work.flags1 |= 0x8;
-    work->unknown.work.flags1 |= 0x4;
-    work->unknown.work.paletteBank = PALETTE_ROW_15;
-    work->unknown.work.priority    = SPRITE_PRIORITY_2;
-    work->unknown.work.order       = SPRITE_ORDER_31;
-    work->unknown.work.mode        = 0;
-    Unknown2056FDC__Func_2057484(&work->unknown);
+    SpritePicture__Setup(&work->unknown, GRAPHICS_ENGINE_B, TRUE, canvasPixels, canvasWidth, canvasHeight, work->mapBack.GetCanvasPalette(), 256);
+    work->unknown.flags |= SPRITEPICTURE_FLAG_LOAD_PALETTE_NOW;
+    work->unknown.flags |= SPRITEPICTURE_FLAG_LOAD_PIXELS_NOW;
+    work->unknown.paletteRow  = PALETTE_ROW_15;
+    work->unknown.oamPriority = SPRITE_PRIORITY_2;
+    work->unknown.oamOrder    = SPRITE_ORDER_31;
+    work->unknown.oamMode     = GX_OAM_MODE_NORMAL;
+    SpritePicture__LoadGraphics(&work->unknown);
 
     HeapFree(HEAP_USER, canvasPixels);
 }
@@ -1327,22 +1327,22 @@ void CViMap::ProcessUnknown2056FDC(CViMap *work, GXRgb color)
     s16 y;
     work->mapBack.GetIslandPos(&x, &y);
 
-    work->unknown.work.mode = 1;
-    MI_CpuFill16(work->unknown.work.palettePtr, color, 2 * work->unknown.work.colorCount);
+    work->unknown.oamMode = GX_OAM_MODE_XLU;
+    MI_CpuFill16(work->unknown.palette, color, 2 * work->unknown.colorCount);
 
-    Unknown2056FDC__Func_2057460(&work->unknown, FALSE, TRUE);
-    work->unknown.work.x1 = work->unknownStartX - x + 24;
-    work->unknown.work.y1 = work->unknownStartY - y + 16;
+    SpritePicture__SetChanged(&work->unknown, FALSE, TRUE);
+    work->unknown.x = work->unknownStartX - x + 24;
+    work->unknown.y = work->unknownStartY - y + 16;
 
-    Unknown2056FDC__Func_2057484(&work->unknown);
-    Unknown2056FDC__Func_2057614(&work->unknown);
+    SpritePicture__LoadGraphics(&work->unknown);
+    SpritePicture__Draw(&work->unknown);
 }
 
 void CViMap::ReleaseUnknown2056FDC(CViMap *work)
 {
     work->unknownStartX = 0;
     work->unknownStartY = 0;
-    Unknown2056FDC__Release(&work->unknown);
+    SpritePicture__Release(&work->unknown);
 }
 
 void CViMap::InitUnknown(CViMap *work)

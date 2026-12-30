@@ -1141,7 +1141,7 @@ void HubControl::Main_DoTalkAction()
             SetCurrentTaskMainEvent(HubControl::Main_FadeOutForEventChange);
             break;
 
-        case CVIDOCKNPCTALK_ACTION_TALK_MISSION_COMPLETED:
+        case CVIDOCKNPCTALK_ACTION_TALK_MISSION_COMPLETED: {
             s32 missionID = MISSIONLIST_INVALID;
 
             for (s32 i = 0; i < MissionHelpers__MarinePostGameMissionCount(); i++)
@@ -1164,6 +1164,7 @@ void HubControl::Main_DoTalkAction()
             CViDock::FinishTalkingToNpc();
             SetCurrentTaskMainEvent(HubControl::Main_InitDockPlayerControl);
             break;
+        }
 
         case CVIDOCKNPCTALK_ACTION_GAMEOVER_RETRY_STAGE:
             work->SaveState(FALSE);

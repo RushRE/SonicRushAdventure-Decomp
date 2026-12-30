@@ -102,13 +102,13 @@ RUSH_INLINE void WFSi_Free(void *ptr)
 // FUNCTIONS
 // --------------------
 
-FSResult WFSi_ReadRomCallback(FSArchive *arc, void *dst, size_t src, size_t len)
+FSResult WFSi_ReadRomCallback(FSArchive *arc, void *dst, u32 src, u32 len)
 {
     MI_CpuCopy8((const void *)src, dst, len);
     return FS_RESULT_SUCCESS;
 }
 
-FSResult WFSi_WriteRomCallback(FSArchive *arc, const void *src, size_t dst, size_t len)
+FSResult WFSi_WriteRomCallback(FSArchive *arc, const void *src, u32 dst, u32 len)
 {
     return FS_RESULT_FAILURE;
 }

@@ -21,6 +21,10 @@ extern "C"
 #define SEAMAP_WIDTH 192
 #define SEAMAP_HEIGHT 72
 
+#define SEAMAP_ROUTE_WIDTH  768 // pixels
+#define SEAMAP_ROUTE_HEIGHT 288
+#define SEAMAP_ROUTE_STRIDE (SEAMAP_ROUTE_WIDTH / 8) // bytes
+
 // --------------------
 // ENUMS
 // --------------------
@@ -201,14 +205,14 @@ typedef struct SeaMapManagerAssets_
     struct SeaMapCollisionLayout *mapCollision;
 } SeaMapManagerAssets;
 
-typedef struct SeaMapManagerUnknown_
+typedef struct SeaMapManagerRoute_
 {
-    u8 field_0[96 * 288];
-    u32 pixelBuffer[96 / 2][128 / 2];
-    u16 ptr1[288];
-    u16 ptr2[288];
+    u8 lineBitmap[SEAMAP_ROUTE_HEIGHT][SEAMAP_ROUTE_STRIDE]; // the whole route, a bit for each pixel of the nearest zoom
+    u32 pixelBuffer[96 / 2][128 / 2];                        // the part that is seen, a byte for each pixel
+    u16 rowStart[SEAMAP_ROUTE_HEIGHT];                       // the pixels to fill of each row, both included
+    u16 rowEnd[SEAMAP_ROUTE_HEIGHT];
     SeaMapManagerNodeList nodeList;
-} SeaMapManagerUnknown;
+} SeaMapManagerRoute;
 
 typedef struct SeaMapManagerMapLayout_
 {
@@ -257,7 +261,7 @@ typedef struct SeaMapManager_
     s32 field_12C;
     s32 field_130;
     SeaMapManagerDrawFlags drawFlags;
-    SeaMapManagerUnknown *unknownPtr;
+    SeaMapManagerRoute *unknownPtr;
     TouchField touchField;
     BOOL touchFieldActive;
     BOOL useEngineB;
@@ -285,7 +289,7 @@ void SeaMapManager__Draw(SeaMapManager *work);
 void SeaMapManager__Draw_MapMask(SeaMapManager *work);
 void SeaMapManager__Draw_MapIsland(SeaMapManager *work);
 void SeaMapManager__Draw_MapSea(SeaMapManager *work);
-void SeaMapManager__Draw_Unknown(SeaMapManager *work);
+void SeaMapManager__Draw_Route(SeaMapManager *work);
 void SeaMapManager__Func_2043974(fx32 x, fx32 y);
 fx32 SeaMapManager__GetXPos(void);
 fx32 SeaMapManager__GetYPos(void);
@@ -332,19 +336,19 @@ void SeaMapManager__LoadBackgroundPalette(SeaMapManager *work);
 void SeaMapManager__Main(void);
 void SeaMapManager__Destructor(Task *task);
 void SeaMapManager__State_2044DC8(SeaMapManager *work);
-void SeaMapManager__DrawNodeLine2(u16 x1, u16 y1, u16 x2, u16 y2, u16 type);
-void SeaMapManager__DrawNodeLine(s32 x, s32 y, u32 a3);
-void SeaMapManager__Func_2044F24(u16 x, u16 y);
-void SeaMapManager__ClearUnknownPtr(void);
-void SeaMapManager__Func_204506C(Vec2Fx32 *a1, MtxFx22 *mtx, Vec2Fx32 *a3, Vec2Fx32 *a4);
-void SeaMapManager__ResetPtr1Ptr2(void *ptr1, void *ptr2);
-void SeaMapManager__Func_2045128(u8 *a1, u16 *ptr1, u16 *ptr2, u32 pos, u32 size);
-void SeaMapManager__Func_20451A4(Vec2Fx32 *a1, Vec2Fx32 *a2, Vec2Fx32 *a3, Vec2Fx32 *a4, u32 *a5, u32 *a6, s32 a7);
-void SeaMapManager__Func_20452F0(s32 a1, s32 a2, s32 a3, s32 a4, u32 a5, u32 *a6, u32 *a7, u32 *a8, u32 *a9);
-void SeaMapManager__Func_2045380(u32 *a1, u32 *a2, s32 *a3, s32 *a4, s32 a5, s32 a6);
-void SeaMapManager__DrawThickLine(u8 *field_0, u16 *ptr1, u16 *ptr2, u16 x1, u16 y1, u16 x2, u16 y2, u16 thickness);
-void SeaMapManager__DrawThinLine(u8 *pixels, u16 startX, u16 startY, u16 endX, u16 endY);
-void SeaMapManager__Func_2045A58(s32 a1, s16 a2, u32 a3, s32 a4, s32 a5);
+void SeaMapManager__DrawRouteLine(u16 x1, u16 y1, u16 x2, u16 y2, u16 thickness);
+void SeaMapManager__DrawRoutePoint(s32 x, s32 y, u32 diameter);
+void SeaMapManager__ExpandRoutePixels(u16 x, u16 y);
+void SeaMapManager__ClearRoutePixels(void);
+void SeaMapManager__TransformCorner(Vec2Fx32 *corner, MtxFx22 *mtx, Vec2Fx32 *origin, Vec2Fx32 *result);
+void SeaMapManager__ResetRowSpans(void *rowStart, void *rowEnd);
+void SeaMapManager__FillRowSpans(u8 *bitmap, u16 *rowStart, u16 *rowEnd, u32 row, u32 endRow);
+u32 SeaMapManager__GetLineCorners(Vec2Fx32 *corner1, Vec2Fx32 *corner2, Vec2Fx32 *corner3, Vec2Fx32 *corner4, Vec2Fx32 *start, Vec2Fx32 *end, fx32 thickness);
+void SeaMapManager__SortLineCorners(Vec2Fx32 *corner1, Vec2Fx32 *corner2, Vec2Fx32 *corner3, Vec2Fx32 *corner4, u32 angle, Vec2Fx32 **top, Vec2Fx32 **bottom, Vec2Fx32 **left, Vec2Fx32 **right);
+void SeaMapManager__GetLineRowSpans(Vec2Fx32 *top, Vec2Fx32 *bottom, Vec2Fx32 *left, Vec2Fx32 *right, u16 *rowStart, u16 *rowEnd);
+void SeaMapManager__DrawThickLine(u8 *bitmap, u16 *rowStart, u16 *rowEnd, u16 startX, u16 startY, u16 endX, u16 endY, u16 thickness);
+void SeaMapManager__DrawThinLine(u8 *bitmap, u16 startX, u16 startY, u16 endX, u16 endY);
+void SeaMapManager__GetCircleRowSpans(s32 x, s32 y, u32 diameter, u16 *rowStart, u16 *rowEnd);
 void SeaMapManager__Func_2045BF8(fx32 targetDistance, fx32 *x, fx32 *y);
 fx32 SeaMapManager__AddNode(u16 x, u16 y);
 u32 SeaMapManager__RemoveNode(void);

@@ -59,8 +59,13 @@ typedef struct TitleScreenRenderCallbackConfig_
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+TitleScreenRenderCallbackConfig TitleScreenRenderCallbackList[16];
+u16 TitleScreenRenderCallbackCount;
+#else
 NOT_DECOMPILED TitleScreenRenderCallbackConfig TitleScreenRenderCallbackList[16];
 NOT_DECOMPILED u16 TitleScreenRenderCallbackCount;
+#endif
 
 // --------------------
 // FUNCTION DECLS

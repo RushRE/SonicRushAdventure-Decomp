@@ -6,7 +6,7 @@
 #include <game/graphics/sprite.h>
 #include <game/text/fontAnimator.h>
 #include <game/text/fontWindowAnimator.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <hub/cviEvtCmnList.hpp>
 #include <game/system/threadWorker.h>
 
@@ -36,7 +36,7 @@ public:
     BOOL isWindowOpen;
     FontWindowAnimator fontWindowAnimator;
     FontAnimator fontAnimator;
-    Unknown2056570 unknown;
+    TileCanvas unknown;
     void *missionNumberPixels;
     AnimatorSprite aniMissionStatus;
     AnimatorSprite aniMissionNumBackdrop;

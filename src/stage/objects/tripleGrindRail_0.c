@@ -17,10 +17,17 @@
 
 TripleGrindRail *sTripleGrindRailSingleton;
 
+#ifdef NON_MATCHING
+const char aModGmkGrd3line[] = "/mod/gmk_grd_3line.nsbmd";
+const char aModGmkGrd3line_0[] = "/mod/gmk_grd_3line.nsbta";
+const char aActAcEffGrd3lL_0[] = "/act/ac_eff_grd3l_leaf3d.bac";
+const char aActAcItmRing3d[] = "/act/ac_itm_ring3d.bac";
+#else
 NOT_DECOMPILED const char aModGmkGrd3line[];
 NOT_DECOMPILED const char aModGmkGrd3line_0[];
 NOT_DECOMPILED const char aActAcEffGrd3lL_0[];
 NOT_DECOMPILED const char aActAcItmRing3d[];
+#endif
 
 // --------------------
 // FUNCTIONS

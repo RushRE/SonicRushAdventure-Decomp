@@ -17,6 +17,35 @@ typedef void (*MapFarSysLoadBossMapFunc)(void *archive);
 typedef void (*MapFarSysLoadBossTilesFunc)(void *archive);
 
 // --------------------
+// CONSTANTS
+// --------------------
+
+// The two screens have this many pixels of the stage between them. The camera of each one goes up to its middle,
+// where the display changes.
+#define SCREEN_GAP      (BOTTOM_SCREEN_CAMERA_OFFSET - HW_LCD_HEIGHT)
+#define SCREEN_GAP_HALF (SCREEN_GAP / 2)
+
+// Where the player is in the screen when the camera can't go on looking up or down, in pixels from its top
+#define LOOK_UP_PLAYER_Y_TOP_SCREEN      96
+#define LOOK_DOWN_PLAYER_Y_BOTTOM_SCREEN 88
+#define LOOK_UP_PLAYER_Y                 168
+#define LOOK_DOWN_PLAYER_Y               24
+
+// The layout's blocks are of 8 x 8 tiles
+#define BLOCK_SIZE       64
+#define BLOCK_TILE_COUNT 8
+
+// The part of the layout made for a background, in blocks and in tiles: a block more than the screen
+#define SCREEN_BLOCK_WIDTH  5
+#define SCREEN_BLOCK_HEIGHT 4
+#define SCREEN_TILE_WIDTH   (SCREEN_BLOCK_WIDTH * BLOCK_TILE_COUNT)
+#define SCREEN_TILE_HEIGHT  (SCREEN_BLOCK_HEIGHT * BLOCK_TILE_COUNT)
+
+// The screen blocks of the video memory the layouts' mappings are in, of 2 KB
+#define LAYOUT_A_SCREEN_BASE 0
+#define LAYOUT_B_SCREEN_BASE 4
+
+// --------------------
 // VARIABLES
 // --------------------
 
@@ -139,8 +168,8 @@ void MapSys__Create(void)
 
 void MapSys__InitCameraForRestart(void)
 {
-    mapCamera.camControl.flags &= ~(MAPSYS_CAMERACTRL_FLAG_DISABLE_SCREEN_SWAP | MAPSYS_CAMERACTRL_FLAG_DISABLE_CAM_LOOK | MAPSYS_CAMERACTRL_FLAG_10000
-                                    | MAPSYS_CAMERACTRL_FLAG_20000 | MAPSYS_CAMERACTRL_FLAG_40000);
+    mapCamera.camControl.flags &= ~(MAPSYS_CAMERACTRL_FLAG_DISABLE_SCREEN_SWAP | MAPSYS_CAMERACTRL_FLAG_DISABLE_CAM_LOOK | MAPSYS_CAMERACTRL_FLAG_LOOKING
+                                    | MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING | MAPSYS_CAMERACTRL_FLAG_40000);
 
     for (s32 i = 0; i < (s32)ARRAY_COUNT(mapCamera.camera); i++)
     {
@@ -232,10 +261,210 @@ void MapSys__Release(void)
     // nothing
 }
 
+#ifdef NON_MATCHING
+RUSH_INLINE fx32 ClampPosition(fx32 position, fx32 min, fx32 max)
+{
+    if (position < min)
+        return min;
+
+    if (position > max)
+        return max;
+
+    return position;
+}
+
+RUSH_INLINE fx32 GetTargetPlayerY(MapSysCamera *camera)
+{
+    return gPlayerList[camera->targetPlayerID]->objWork.position.y;
+}
+
+// The camera of the top screen, with its bottom at the middle of the gap when the player is where the screens swap.
+RUSH_INLINE fx32 GetTopScreenMaxY(MapSysCamera *camera, fx32 screenSwapY)
+{
+    return screenSwapY - camera->scale.y * (HW_LCD_HEIGHT + SCREEN_GAP_HALF);
+}
+
+RUSH_INLINE fx32 GetBottomScreenMinY(MapSysCamera *camera, fx32 screenSwapY)
+{
+    return screenSwapY + camera->scale.y * SCREEN_GAP_HALF;
+}
+
+RUSH_INLINE void ClampTopScreenY(MapSysCamera *camera, fx32 screenSwapY)
+{
+    camera->disp_pos.y = ClampPosition(camera->disp_pos.y, camera->boundsT, GetTopScreenMaxY(camera, screenSwapY));
+}
+
+RUSH_INLINE void ClampBottomScreenY(MapSysCamera *camera, fx32 screenSwapY)
+{
+    camera->disp_pos.y = ClampPosition(camera->disp_pos.y, GetBottomScreenMinY(camera, screenSwapY), camera->boundsB - camera->scale.y * HW_LCD_HEIGHT);
+}
+
+// Keeps a camera inside of the stage: with two screens, both of them.
+RUSH_INLINE void ClampCameraY(MapSysCamera *camera, fx32 top, fx32 bottom)
+{
+    fx32 height = HW_LCD_HEIGHT * camera->scale.y;
+
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0)
+    {
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) == 0)
+            height += BOTTOM_SCREEN_CAMERA_OFFSET * camera->scale.y;
+        else
+            top += BOTTOM_SCREEN_CAMERA_OFFSET * camera->scale.y;
+    }
+
+    camera->disp_pos.y = ClampPosition(camera->disp_pos.y, top, bottom - height);
+}
+
+// Swaps the screens the cameras are shown in; the second one goes to the other side of the first.
+RUSH_INLINE void SwapScreensAndOffset(BOOL camBOnTop)
+{
+    MapSys__SwapScreens(camBOnTop);
+
+    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED;
+    mapCamera.camControl.otherCameraY = -mapCamera.camControl.otherCameraY;
+}
+
+RUSH_INLINE void EndLook(MapSys *work)
+{
+    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_LOOKING;
+    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
+    MapSys__CamLook_Reset(work);
+}
+
+// The camera goes up when the player looks up, and when it comes back from looking down.
+RUSH_INLINE BOOL IsLookGoingUp(MapSys *work)
+{
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING) == 0)
+        return (work->flags & MAPSYS_FLAG_LOOKING_UP) != 0;
+    else
+        return (work->flags & MAPSYS_FLAG_LOOKING_DOWN) != 0;
+}
+
+// Copies the blocks of a layout that a camera sees.
+RUSH_INLINE void DrawLayoutBlocks(const MapLayout *layout, u16 *mappings, u16 blockX, u16 blockY)
+{
+    u16 width  = mapCamera.camControl.width / BLOCK_SIZE;
+    u16 height = mapCamera.camControl.height / BLOCK_SIZE;
+
+    for (u16 y = 0; y < SCREEN_BLOCK_HEIGHT; y++)
+    {
+        if (blockY + y >= height)
+            break;
+
+        for (u16 x = 0; x < SCREEN_BLOCK_WIDTH; x++)
+        {
+            if (blockX + x >= width)
+                break;
+
+            u16 block      = layout->blocks[layout->width * (blockY + y) + blockX + x];
+            const u16 *src = &((const u16 *)mapSysFiles.blockset)[block * BLOCK_TILE_COUNT * BLOCK_TILE_COUNT];
+            u16 *dest      = &mappings[(y * SCREEN_TILE_WIDTH + x) * BLOCK_TILE_COUNT];
+            for (u16 t = 0; t < BLOCK_TILE_COUNT; t++)
+            {
+                MI_CpuCopy32(src, dest, BLOCK_TILE_COUNT * sizeof(u16));
+                src += BLOCK_TILE_COUNT;
+                dest += SCREEN_TILE_WIDTH;
+            }
+        }
+    }
+}
+
+// Sends the mappings of a layout to the video memory.
+RUSH_INLINE void QueueLayoutMappings(MapSysCamera *camera, u32 layout, MappingsMode mode, u16 tileX, u16 tileY, u16 screenBase)
+{
+    // The scale is taken as a size in pixels: with the ones the game uses it is always the whole part made of the layout.
+    s32 width = ((camera->scale.x + 7) >> 3) + 1;
+    if (width > SCREEN_TILE_WIDTH)
+        width = SCREEN_TILE_WIDTH;
+
+    s32 height = ((camera->scale.y + 7) >> 3) + 1;
+    if (height > SCREEN_TILE_HEIGHT)
+        height = SCREEN_TILE_HEIGHT;
+
+    Mappings__ReadMappingsCompressed(camera->screenMappings[layout], tileX, tileY, SCREEN_TILE_WIDTH, 0, mode, 0, screenBase, 0, 0, width, height);
+}
+
+// Places the backgrounds of the layouts in a screen.
+RUSH_INLINE void SetLayoutAffine(s32 id, const MtxFx22 *matrix, s16 x, s16 y)
+{
+    if ((mapCamera.camera[id].flags & MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED) != 0)
+    {
+        RenderAffineControl *affine = &VRAMSystem__GFXControl[id]->affineBG2;
+        affine->matrix              = *matrix;
+        affine->centerX = affine->centerY = 0;
+        affine->x                         = x;
+        affine->y                         = y;
+    }
+
+    if ((mapCamera.camera[id].flags & MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED) != 0)
+    {
+        RenderAffineControl *affine = &VRAMSystem__GFXControl[id]->affineBG3;
+        affine->matrix              = *matrix;
+        affine->centerX = affine->centerY = 0;
+        affine->x                         = x;
+        affine->y                         = y;
+    }
+}
+#endif
+
+// Makes the part of the stage's two layouts that each camera sees, and places their backgrounds.
 NONMATCH_FUNC void MapSys__DrawLayout(void)
 {
 #ifdef NON_MATCHING
+    MtxFx22 matrix;
+    MapSysCamera *camera;
 
+    for (u32 c = 0; c < ARRAY_COUNT(mapCamera.camera); c++)
+    {
+        camera = &mapCamera.camera[c];
+        if ((camera->flags & MAPSYS_CAMERA_FLAG_NO_LAYOUT) != 0)
+            continue;
+
+        s16 blockX = (camera->offset.x + FX32_TO_WHOLE(camera->disp_pos.x)) >> 6;
+        s16 blockY = (camera->offset.y + FX32_TO_WHOLE(camera->disp_pos.y)) >> 6;
+        if (blockX < 0)
+            blockX = 0;
+        if (blockY < 0)
+            blockY = 0;
+
+        for (u32 l = 0; l < ARRAY_COUNT(mapSysFiles.mapLayout); l++)
+        {
+            DrawLayoutBlocks(mapSysFiles.mapLayout[l], camera->screenMappings[l], blockX, blockY);
+        }
+    }
+
+    for (u32 c = 0; c < ARRAY_COUNT(mapCamera.camera); c++)
+    {
+        MappingsMode mode = c == GRAPHICS_ENGINE_A ? MAPPINGS_MODE_256x16PLTT_512x512_A : MAPPINGS_MODE_256x16PLTT_512x512_B;
+
+        camera = &mapCamera.camera[c];
+        if ((camera->flags & MAPSYS_CAMERA_FLAG_NO_LAYOUT) != 0)
+            continue;
+
+        u16 tileX = ((camera->offset.x + FX32_TO_WHOLE(camera->disp_pos.x)) >> 3) & (BLOCK_TILE_COUNT - 1);
+        u16 tileY = ((camera->offset.y + FX32_TO_WHOLE(camera->disp_pos.y)) >> 3) & (BLOCK_TILE_COUNT - 1);
+
+        if ((camera->flags & MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED) != 0)
+            QueueLayoutMappings(camera, 0, mode, tileX, tileY, LAYOUT_A_SCREEN_BASE);
+
+        if ((camera->flags & MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED) != 0)
+            QueueLayoutMappings(camera, 1, mode, tileX, tileY, LAYOUT_B_SCREEN_BASE);
+    }
+
+    camera = &mapCamera.camera[GRAPHICS_ENGINE_A];
+    MTX_Rot22(&matrix, SinFX(camera->angle), CosFX(camera->angle));
+    MTX_ScaleApply22(&matrix, &matrix, camera->scale.x, camera->scale.y);
+    s16 x = FX32_TO_WHOLE(FX_Div((camera->disp_pos.x + FX32_FROM_WHOLE(camera->offset.x)) & (FLOAT_TO_FX32(8.0) - FLOAT_TO_FX32(1.0)), camera->scale.x));
+    s16 y = FX32_TO_WHOLE(FX_Div((camera->disp_pos.y + FX32_FROM_WHOLE(camera->offset.y)) & (FLOAT_TO_FX32(8.0) - FLOAT_TO_FX32(1.0)), camera->scale.y));
+    SetLayoutAffine(GRAPHICS_ENGINE_A, &matrix, x, y);
+
+    camera = &mapCamera.camera[GRAPHICS_ENGINE_B];
+    MTX_Rot22(&matrix, SinFX(camera->angle), CosFX(camera->angle));
+    MTX_ScaleApply22(&matrix, &matrix, camera->scale.x, camera->scale.y);
+    // An error of the original's: here the offset is added without being made a fixed point number, so it does nothing.
+    x = FX32_TO_WHOLE(FX_Div((camera->disp_pos.x + camera->offset.x) & (FLOAT_TO_FX32(8.0) - FLOAT_TO_FX32(1.0)), camera->scale.x));
+    y = FX32_TO_WHOLE(FX_Div((camera->disp_pos.y + camera->offset.y) & (FLOAT_TO_FX32(8.0) - FLOAT_TO_FX32(1.0)), camera->scale.y));
+    SetLayoutAffine(GRAPHICS_ENGINE_B, &matrix, x, y);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -620,10 +849,51 @@ MapSysCamera *MapSys__GetCameraB(void)
         return &mapCamera.camera[1];
 }
 
-NONMATCH_FUNC void MapSys__Func_2008F28(s32 id)
+#ifdef NON_MATCHING
+RUSH_INLINE void SwapPositions(Vec2Fx32 *a, Vec2Fx32 *b)
+{
+    Vec2Fx32 position = *a;
+
+    *a = *b;
+    *b = position;
+}
+#endif
+
+// Puts the first camera in the other screen, with the two of them where they were. Returns FALSE if they are so already.
+NONMATCH_FUNC BOOL MapSys__SwapScreens(BOOL camBOnTop)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *cameraA = &mapCamera.camera[0];
+    MapSysCamera *cameraB = &mapCamera.camera[1];
 
+    if (!camBOnTop)
+    {
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) == 0)
+            return FALSE;
+
+        renderCurrentDisplay = GX_DISP_SELECT_MAIN_SUB;
+        mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
+    }
+    else
+    {
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) != 0)
+            return FALSE;
+
+        renderCurrentDisplay = GX_DISP_SELECT_SUB_MAIN;
+        mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
+    }
+    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED;
+
+    SwapPositions(&cameraA->disp_pos, &cameraB->disp_pos);
+    SwapPositions(&cameraA->prev_disp_pos, &cameraB->prev_disp_pos);
+    SwapPositions(&cameraA->bgPos, &cameraB->bgPos);
+    SwapPositions(&cameraA->scale, &cameraB->scale);
+
+    u16 angle      = cameraA->angle;
+    cameraA->angle = cameraB->angle;
+    cameraB->angle = angle;
+
+    return TRUE;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -1054,8 +1324,8 @@ void MapSys__InitBoundsForStage(void)
             renderCurrentDisplay = GX_DISP_SELECT_MAIN_SUB;
 
             mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-            mapCamera.camControl.field_C  = 0;
-            mapCamera.camControl.field_10 = FLOAT_TO_FX32(BOTTOM_SCREEN_CAMERA_OFFSET);
+            mapCamera.camControl.otherCameraX  = 0;
+            mapCamera.camControl.otherCameraY = FLOAT_TO_FX32(BOTTOM_SCREEN_CAMERA_OFFSET);
         }
         else
         {
@@ -1063,8 +1333,8 @@ void MapSys__InitBoundsForStage(void)
             renderCurrentDisplay = GX_DISP_SELECT_SUB_MAIN;
 
             mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-            mapCamera.camControl.field_C  = 0;
-            mapCamera.camControl.field_10 = -FLOAT_TO_FX32(BOTTOM_SCREEN_CAMERA_OFFSET);
+            mapCamera.camControl.otherCameraX  = 0;
+            mapCamera.camControl.otherCameraY = -FLOAT_TO_FX32(BOTTOM_SCREEN_CAMERA_OFFSET);
         }
     }
 
@@ -1072,7 +1342,7 @@ void MapSys__InitBoundsForStage(void)
     for (c = 0; c < 2; c++)
     {
         camera->flags |= MAPSYS_CAMERA_FLAG_8 | MAPSYS_CAMERA_FLAG_4 | MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED | MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED;
-        camera->flags |= MAPSYS_CAMERA_FLAG_20000 | MAPSYS_CAMERA_FLAG_10000;
+        camera->flags |= MAPSYS_CAMERA_FLAG_FOLLOW_Y | MAPSYS_CAMERA_FLAG_FOLLOW_X;
 
         camera->scale.x = FLOAT_TO_FX32(1.0);
         camera->scale.y = FLOAT_TO_FX32(1.0);
@@ -1097,14 +1367,14 @@ void MapSys__InitBoundsForVSRings(void)
     renderCurrentDisplay = GX_DISP_SELECT_MAIN_SUB;
 
     mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-    mapCamera.camControl.field_C  = 0;
-    mapCamera.camControl.field_10 = 0;
+    mapCamera.camControl.otherCameraX  = 0;
+    mapCamera.camControl.otherCameraY = 0;
 
     MapSysCamera *camera = &mapCamera.camera[0];
     for (c = 0; c < 2; c++)
     {
         camera->flags |= MAPSYS_CAMERA_FLAG_8 | MAPSYS_CAMERA_FLAG_4 | MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED | MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED;
-        camera->flags |= MAPSYS_CAMERA_FLAG_20000 | MAPSYS_CAMERA_FLAG_10000;
+        camera->flags |= MAPSYS_CAMERA_FLAG_FOLLOW_Y | MAPSYS_CAMERA_FLAG_FOLLOW_X;
 
         camera->boundsL = mapCamera.camControl.bounds.left;
         camera->boundsT = mapCamera.camControl.bounds.top;
@@ -1139,14 +1409,14 @@ void MapSys__SetupBoss_Zone5(void)
     renderCurrentDisplay = GX_DISP_SELECT_MAIN_SUB;
 
     mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-    mapCamera.camControl.field_C  = 0;
-    mapCamera.camControl.field_10 = 0;
+    mapCamera.camControl.otherCameraX  = 0;
+    mapCamera.camControl.otherCameraY = 0;
 
     MapSysCamera *camera = &mapCamera.camera[0];
     for (c = 0; c < 2; c++)
     {
         camera->flags |= MAPSYS_CAMERA_FLAG_8 | MAPSYS_CAMERA_FLAG_4 | MAPSYS_CAMERA_FLAG_ENGINE_B_ENABLED | MAPSYS_CAMERA_FLAG_ENGINE_A_ENABLED;
-        camera->flags |= MAPSYS_CAMERA_FLAG_20000 | MAPSYS_CAMERA_FLAG_10000;
+        camera->flags |= MAPSYS_CAMERA_FLAG_FOLLOW_Y | MAPSYS_CAMERA_FLAG_FOLLOW_X;
 
         camera->boundsL = mapCamera.camControl.bounds.left;
         camera->boundsT = mapCamera.camControl.bounds.top;
@@ -1190,7 +1460,7 @@ void MapSys__Main_Zone(void)
 
     MapSys *work = TaskGetWorkCurrent(MapSys);
 
-    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_200;
+    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED;
     mapCamera.camControl.prevFlags = mapCamera.camControl.flags;
 
     mapCamera.camera[0].prev_disp_pos.x = mapCamera.camera[0].disp_pos.x;
@@ -1206,7 +1476,7 @@ void MapSys__Main_Zone(void)
             value = BOTTOM_SCREEN_CAMERA_OFFSET * mapCamera.camera[0].scale.y;
         else
             value = -BOTTOM_SCREEN_CAMERA_OFFSET * mapCamera.camera[0].scale.y;
-        mapCamera.camControl.field_10 = value;
+        mapCamera.camControl.otherCameraY = value;
 
         mapCamera.camControl.field_8 = 80 * mapCamera.camera[0].scale.y;
     }
@@ -1284,7 +1554,7 @@ void MapSys__HandleCamera(MapSys *work)
         MapSys__HandleCamLook(work);
     }
 
-    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_200))
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED))
     {
         return;
     }
@@ -1294,8 +1564,8 @@ void MapSys__HandleCamera(MapSys *work)
         MapSysCamera *cameraA = &mapCamera.camera[GRAPHICS_ENGINE_A];
         if ((mapCamera.camera[GRAPHICS_ENGINE_A].flags & (MAPSYS_CAMERA_FLAG_100 | MAPSYS_CAMERA_FLAG_40)) == 0)
         {
-            MapSys__Func_2009E3C(work, GRAPHICS_ENGINE_A);
-            MapSys__Func_200A780(work, GRAPHICS_ENGINE_A);
+            MapSys__HandleX(work, GRAPHICS_ENGINE_A);
+            MapSys__HandleMaxSpeedX(work, GRAPHICS_ENGINE_A);
         }
         else
         {
@@ -1304,8 +1574,8 @@ void MapSys__HandleCamera(MapSys *work)
 
         if ((cameraA->flags & (MAPSYS_CAMERA_FLAG_200 | MAPSYS_CAMERA_FLAG_80)) == 0)
         {
-            MapSys__Func_2009E80(work, GRAPHICS_ENGINE_A);
-            MapSys__Func_200A7E8(work, GRAPHICS_ENGINE_A);
+            MapSys__HandleYTwoScreens(work, GRAPHICS_ENGINE_A);
+            MapSys__HandleMaxSpeedY(work, GRAPHICS_ENGINE_A);
         }
         else
         {
@@ -1315,12 +1585,12 @@ void MapSys__HandleCamera(MapSys *work)
         MapSysCamera *cameraB = &mapCamera.camera[GRAPHICS_ENGINE_B];
         if ((cameraB->flags & (MAPSYS_CAMERA_FLAG_100 | MAPSYS_CAMERA_FLAG_40)) == 0)
         {
-            MapSys__Func_200A8D8(work, GRAPHICS_ENGINE_B);
+            MapSys__FollowOtherCameraX(work, GRAPHICS_ENGINE_B);
         }
 
         if ((cameraB->flags & (MAPSYS_CAMERA_FLAG_200 | MAPSYS_CAMERA_FLAG_80)) == 0)
         {
-            MapSys__Func_200A910(work, GRAPHICS_ENGINE_B);
+            MapSys__FollowOtherCameraY(work, GRAPHICS_ENGINE_B);
         }
     }
     else
@@ -1332,7 +1602,7 @@ void MapSys__HandleCamera(MapSys *work)
 
             if ((camera->flags & (MAPSYS_CAMERA_FLAG_100 | MAPSYS_CAMERA_FLAG_40)) == 0)
             {
-                MapSys__Func_2009E3C(work, engine);
+                MapSys__HandleX(work, engine);
             }
             else
             {
@@ -1341,7 +1611,7 @@ void MapSys__HandleCamera(MapSys *work)
 
             if ((camera->flags & (MAPSYS_CAMERA_FLAG_200 | MAPSYS_CAMERA_FLAG_80)) == 0)
             {
-                MapSys__Func_200A460(work, engine);
+                MapSys__HandleY(work, engine);
             }
             else
             {
@@ -1351,7 +1621,7 @@ void MapSys__HandleCamera(MapSys *work)
     }
 }
 
-void MapSys__Func_2009E3C(MapSys *work, s32 id)
+void MapSys__HandleX(MapSys *work, s32 id)
 {
     if ((mapCamera.camera[id].flags & (MAPSYS_CAMERACTRL_FLAG_10 | MAPSYS_CAMERACTRL_FLAG_4000)) == 0)
         MapSys__FollowTargetX(work, id);
@@ -1359,10 +1629,144 @@ void MapSys__Func_2009E3C(MapSys *work, s32 id)
     MapSys__HandleCamBoundsX(work, id);
 }
 
-NONMATCH_FUNC void MapSys__Func_2009E80(MapSys *work, s32 id)
+// Moves the first camera up or down with the two screens as one: after the player, or as they look up or down.
+// The player goes from one screen to the other at a height of the stage that depends on where the camera is.
+NONMATCH_FUNC void MapSys__HandleYTwoScreens(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
 
+    fx32 screenSwapY = MapSys__GetScreenSwapPos(camera->disp_pos.x);
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_SCREEN_SWAP_OVERRIDE) != 0)
+        screenSwapY = mapCamera.camControl.screenSwapOverride;
+
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_LOOKING) != 0)
+    {
+        camera->disp_pos.y += work->lookSpeed;
+
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING) == 0)
+        {
+            MapSys__CheckLookScreenSwap(work);
+            MapSys__HandleLookBoundsTwoScreens(work);
+        }
+        else
+        {
+            BOOL camBOnTop = (mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) != 0;
+
+            if ((camBOnTop && GetTargetPlayerY(camera) < screenSwapY) || (!camBOnTop && GetTargetPlayerY(camera) > screenSwapY))
+            {
+                // the player is in the other screen
+                MapSys__CheckLookScreenSwap(work);
+
+                if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) != 0)
+                {
+                    if (work->lookSpeed < 0 && camera->disp_pos.y < GetBottomScreenMinY(camera, screenSwapY))
+                    {
+                        ClampBottomScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                }
+                else
+                {
+                    if (work->lookSpeed > 0 && camera->disp_pos.y > GetTopScreenMaxY(camera, screenSwapY))
+                    {
+                        ClampTopScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                }
+            }
+            else if (work->lookSpeed == 0)
+            {
+                if (MapSys__HandleLookBoundsTwoScreens(work))
+                {
+                    EndLook(work);
+                    return;
+                }
+            }
+            else if (!camBOnTop)
+            {
+                if (work->lookSpeed > 0)
+                {
+                    if (camera->disp_pos.y > GetTopScreenMaxY(camera, screenSwapY))
+                    {
+                        ClampTopScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                    else if (MapSys__CheckLookReturnedTwoScreens(work))
+                    {
+                        camera->disp_pos.y = GetTargetPlayerY(camera) - camera->targetOffset[1].y;
+                        EndLook(work);
+                    }
+                }
+                else
+                {
+                    if (camera->disp_pos.y < GetTopScreenMaxY(camera, screenSwapY) && camera->disp_pos.y < GetTargetPlayerY(camera) - camera->targetOffset[1].y)
+                    {
+                        camera->disp_pos.y = GetTargetPlayerY(camera) - camera->targetOffset[1].y;
+                        ClampTopScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                }
+            }
+            else
+            {
+                if (work->lookSpeed > 0)
+                {
+                    if (camera->disp_pos.y > GetBottomScreenMinY(camera, screenSwapY) && camera->disp_pos.y > GetTargetPlayerY(camera) - camera->targetOffset[1].y)
+                    {
+                        camera->disp_pos.y = GetTargetPlayerY(camera) - camera->targetOffset[1].y;
+                        ClampBottomScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                }
+                else
+                {
+                    if (camera->disp_pos.y < GetBottomScreenMinY(camera, screenSwapY))
+                    {
+                        ClampBottomScreenY(camera, screenSwapY);
+                        EndLook(work);
+                    }
+                    else if (MapSys__CheckLookReturnedTwoScreens(work))
+                    {
+                        camera->disp_pos.y = GetTargetPlayerY(camera) - camera->targetOffset[1].y;
+                        EndLook(work);
+                    }
+                }
+            }
+        }
+    }
+    else if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_DISABLE_SCREEN_SWAP) != 0)
+    {
+        MapSys__FollowTargetY(work, id);
+    }
+    else if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) == 0)
+    {
+        if (GetTargetPlayerY(camera) > screenSwapY)
+        {
+            MapSys__FollowTargetY(work, id);
+            SwapScreensAndOffset(TRUE);
+        }
+        else if ((camera->flags & (MAPSYS_CAMERA_FLAG_4000 | MAPSYS_CAMERA_FLAG_20)) == 0)
+        {
+            MapSys__FollowTargetY(work, id);
+            ClampTopScreenY(camera, screenSwapY);
+        }
+    }
+    else
+    {
+        if (GetTargetPlayerY(camera) < screenSwapY)
+        {
+            MapSys__FollowTargetY(work, id);
+            SwapScreensAndOffset(FALSE);
+        }
+        else if ((camera->flags & (MAPSYS_CAMERA_FLAG_4000 | MAPSYS_CAMERA_FLAG_20)) == 0)
+        {
+            MapSys__FollowTargetY(work, id);
+            ClampBottomScreenY(camera, screenSwapY);
+        }
+    }
+
+    MapSys__HandleCamBoundsY(work, id);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -1387,9 +1791,9 @@ NONMATCH_FUNC void MapSys__Func_2009E80(MapSys *work, s32 id)
 	add r1, r2, r1
 	mov r0, r8
 	str r1, [r5, #8]
-	bl MapSys__Func_200A948
+	bl MapSys__CheckLookScreenSwap
 	mov r0, r8
-	bl MapSys__Func_200AAF8
+	bl MapSys__HandleLookBoundsTwoScreens
 	b _0200A440
 _02009EE8:
 	add r1, r2, r1
@@ -1415,7 +1819,7 @@ _02009F18:
 	ble _0200A020
 _02009F38:
 	mov r0, r8
-	bl MapSys__Func_200A948
+	bl MapSys__CheckLookScreenSwap
 	ldr r0, =sMapSystemTask
 	ldr r0, [r0, #0x100]
 	ands r1, r0, #2
@@ -1506,7 +1910,7 @@ _0200A068:
 	b _0200A440
 _0200A08C:
 	mov r0, r8
-	bl MapSys__Func_200AA18
+	bl MapSys__CheckLookReturnedTwoScreens
 	cmp r0, #0
 	beq _0200A440
 	ldrsb r1, [r5, #0x46]
@@ -1562,7 +1966,7 @@ _0200A13C:
 	b _0200A440
 _0200A160:
 	mov r0, r8
-	bl MapSys__Func_200AAF8
+	bl MapSys__HandleLookBoundsTwoScreens
 	cmp r0, #0
 	beq _0200A440
 	ldr r1, =sMapSystemTask
@@ -1638,7 +2042,7 @@ _0200A258:
 	b _0200A440
 _0200A27C:
 	mov r0, r8
-	bl MapSys__Func_200AA18
+	bl MapSys__CheckLookReturnedTwoScreens
 	cmp r0, #0
 	beq _0200A440
 	ldrsb r1, [r5, #0x46]
@@ -1658,7 +2062,7 @@ _0200A27C:
 	b _0200A440
 _0200A2C8:
 	mov r0, r8
-	bl MapSys__Func_200AAF8
+	bl MapSys__HandleLookBoundsTwoScreens
 	cmp r0, #0
 	beq _0200A440
 	ldr r1, =sMapSystemTask
@@ -1684,7 +2088,7 @@ _0200A2F8:
 	mov r1, r7
 	bl MapSys__FollowTargetY
 	mov r0, #1
-	bl MapSys__Func_2008F28
+	bl MapSys__SwapScreens
 	ldr r1, [r4, #0xe0]
 	ldr r0, [r4, #0xf0]
 	orr r1, r1, #0x200
@@ -1723,7 +2127,7 @@ _0200A39C:
 	mov r1, r7
 	bl MapSys__FollowTargetY
 	mov r0, #0
-	bl MapSys__Func_2008F28
+	bl MapSys__SwapScreens
 	ldr r1, [r4, #0xe0]
 	ldr r0, [r4, #0xf0]
 	orr r1, r1, #0x200
@@ -1761,17 +2165,42 @@ _0200A434:
 _0200A440:
 	mov r0, r8
 	mov r1, r7
-	bl MapSys__Func_200A580
+	bl MapSys__HandleCamBoundsY
 	ldmia sp!, {r4, r5, r6, r7, r8, pc}
 
 // clang-format on
 #endif
 }
 
-NONMATCH_FUNC void MapSys__Func_200A460(MapSys *work, s32 id)
+// Moves a camera up or down with a screen for each one: after the player, or as they look up or down.
+NONMATCH_FUNC void MapSys__HandleY(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
 
+    if ((camera->flags & (MAPSYS_CAMERA_FLAG_4000 | MAPSYS_CAMERA_FLAG_20)) == 0)
+    {
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_LOOKING) != 0)
+        {
+            camera->disp_pos.y += work->lookSpeed;
+
+            if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING) == 0)
+            {
+                MapSys__HandleLookBounds(work, id);
+            }
+            else if (work->lookSpeed != 0 && MapSys__CheckLookReturned(work, id))
+            {
+                camera->disp_pos.y = GetTargetPlayerY(camera) - camera->targetOffset[1].y;
+                EndLook(work);
+            }
+        }
+        else
+        {
+            MapSys__FollowTargetY(work, id);
+        }
+    }
+
+    MapSys__HandleCamBoundsY(work, id);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -1785,7 +2214,7 @@ NONMATCH_FUNC void MapSys__Func_200A460(MapSys *work, s32 id)
 	tst r3, r2
 	add r4, ip, r4
 	beq _0200A494
-	bl MapSys__Func_200A580
+	bl MapSys__HandleCamBoundsY
 	ldmia sp!, {r4, r5, r6, pc}
 _0200A494:
 	ldr r2, =sMapSystemTask
@@ -1798,7 +2227,7 @@ _0200A494:
 	bne _0200A4C4
 	add r2, r3, r2
 	str r2, [r4, #8]
-	bl MapSys__Func_200AC64
+	bl MapSys__HandleLookBounds
 	b _0200A524
 _0200A4C4:
 	add r2, r3, r2
@@ -1806,7 +2235,7 @@ _0200A4C4:
 	ldr r2, [r6, #8]
 	cmp r2, #0
 	beq _0200A524
-	bl MapSys__Func_200AA84
+	bl MapSys__CheckLookReturned
 	cmp r0, #0
 	beq _0200A524
 	ldrsb r1, [r4, #0x46]
@@ -1829,7 +2258,7 @@ _0200A520:
 _0200A524:
 	mov r0, r6
 	mov r1, r5
-	bl MapSys__Func_200A580
+	bl MapSys__HandleCamBoundsY
 	ldmia sp!, {r4, r5, r6, pc}
 
 // clang-format on
@@ -1853,10 +2282,14 @@ void MapSys__HandleCamBoundsX(MapSys *work, s32 id)
     camera->disp_pos.x = newPos;
 }
 
-NONMATCH_FUNC void MapSys__Func_200A580(MapSys *work, s32 id)
+// Keeps a camera inside of its own bounds.
+NONMATCH_FUNC void MapSys__HandleCamBoundsY(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
 
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED) == 0)
+        ClampCameraY(camera, camera->boundsT, camera->boundsB);
 #else
     // clang-format off
 	ldr r3, =mapCamera
@@ -1939,10 +2372,12 @@ void MapSys__HandleHBounds(MapSys *work, s32 id)
     camera->disp_pos.x = newPos;
 }
 
+// Keeps a camera inside of the stage.
 NONMATCH_FUNC void MapSys__HandleVBounds(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
-
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED) == 0)
+        ClampCameraY(&mapCamera.camera[id], mapCamera.camControl.bounds.top, mapCamera.camControl.bounds.bottom);
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -2009,10 +2444,21 @@ _0200A76C:
 #endif
 }
 
-NONMATCH_FUNC void MapSys__Func_200A780(MapSys *work, s32 id)
+// Takes a camera to its new place no faster than its speed; it sets a flag once it is there.
+NONMATCH_FUNC void MapSys__HandleMaxSpeedX(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
 
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED) != 0 || (camera->flags & MAPSYS_CAMERA_FLAG_MAX_SPEED_X) == 0)
+        return;
+
+    if (camera->disp_pos.x > camera->prev_disp_pos.x + FX32_FROM_WHOLE(camera->maxSpeedX))
+        camera->disp_pos.x = camera->prev_disp_pos.x + FX32_FROM_WHOLE(camera->maxSpeedX);
+    else if (camera->disp_pos.x < camera->prev_disp_pos.x - FX32_FROM_WHOLE(camera->maxSpeedX))
+        camera->disp_pos.x = camera->prev_disp_pos.x - FX32_FROM_WHOLE(camera->maxSpeedX);
+    else
+        camera->flags |= MAPSYS_CAMERA_FLAG_MAX_SPEED_X_REACHED_TARGET;
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -2044,10 +2490,20 @@ NONMATCH_FUNC void MapSys__Func_200A780(MapSys *work, s32 id)
 #endif
 }
 
-NONMATCH_FUNC void MapSys__Func_200A7E8(MapSys *work, s32 id)
+NONMATCH_FUNC void MapSys__HandleMaxSpeedY(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
 
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED) != 0 || (camera->flags & MAPSYS_CAMERA_FLAG_MAX_SPEED_Y) == 0)
+        return;
+
+    if (camera->disp_pos.y > camera->prev_disp_pos.y + FX32_FROM_WHOLE(camera->maxSpeedY))
+        camera->disp_pos.y = camera->prev_disp_pos.y + FX32_FROM_WHOLE(camera->maxSpeedY);
+    else if (camera->disp_pos.y < camera->prev_disp_pos.y - FX32_FROM_WHOLE(camera->maxSpeedY))
+        camera->disp_pos.y = camera->prev_disp_pos.y - FX32_FROM_WHOLE(camera->maxSpeedY);
+    else
+        camera->flags |= MAPSYS_CAMERA_FLAG_MAX_SPEED_Y_REACHED_TARGET;
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -2083,7 +2539,7 @@ void MapSys__FollowTargetX(MapSys *work, s32 id)
 {
     MapSysCamera *camera = &mapCamera.camera[id];
 
-    if ((camera->flags & MAPSYS_CAMERA_FLAG_10000) != 0)
+    if ((camera->flags & MAPSYS_CAMERA_FLAG_FOLLOW_X) != 0)
     {
         camera->disp_pos.x = gPlayerList[camera->targetPlayerID]->objWork.position.x - camera->targetOffset[0].x;
     }
@@ -2093,26 +2549,46 @@ void MapSys__FollowTargetY(MapSys *work, s32 id)
 {
     MapSysCamera *camera = &mapCamera.camera[id];
 
-    if ((camera->flags & MAPSYS_CAMERA_FLAG_20000) != 0)
+    if ((camera->flags & MAPSYS_CAMERA_FLAG_FOLLOW_Y) != 0)
     {
         camera->disp_pos.y = gPlayerList[camera->targetPlayerID]->objWork.position.y - camera->targetOffset[0].y;
     }
 }
 
-void MapSys__Func_200A8D8(MapSys *work, s32 id)
+void MapSys__FollowOtherCameraX(MapSys *work, s32 id)
 {
-    mapCamera.camera[id].disp_pos.x = mapCamera.camControl.field_C + mapCamera.camera[(id + 1) & 1].disp_pos.x;
+    mapCamera.camera[id].disp_pos.x = mapCamera.camControl.otherCameraX + mapCamera.camera[(id + 1) & 1].disp_pos.x;
 }
 
-void MapSys__Func_200A910(MapSys *work, s32 id)
+void MapSys__FollowOtherCameraY(MapSys *work, s32 id)
 {
-    mapCamera.camera[id].disp_pos.y = mapCamera.camControl.field_10 + mapCamera.camera[(id + 1) & 1].disp_pos.y;
+    mapCamera.camera[id].disp_pos.y = mapCamera.camControl.otherCameraY + mapCamera.camera[(id + 1) & 1].disp_pos.y;
 }
 
-NONMATCH_FUNC BOOL MapSys__Func_200A948(MapSys *work)
+// Swaps the screens if looking up or down has taken the player to the other one. Returns TRUE if it did.
+NONMATCH_FUNC BOOL MapSys__CheckLookScreenSwap(MapSys *work)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[0];
 
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) == 0)
+    {
+        if (GetTargetPlayerY(camera) > camera->disp_pos.y + camera->scale.y * (HW_LCD_HEIGHT + SCREEN_GAP_HALF))
+        {
+            SwapScreensAndOffset(TRUE);
+            return TRUE;
+        }
+    }
+    else
+    {
+        if (GetTargetPlayerY(camera) < camera->disp_pos.y - camera->scale.y * SCREEN_GAP_HALF)
+        {
+            SwapScreensAndOffset(FALSE);
+            return TRUE;
+        }
+    }
+
+    return FALSE;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2132,7 +2608,7 @@ NONMATCH_FUNC BOOL MapSys__Func_200A948(MapSys *work)
 	cmp r1, r0
 	ble _0200AA04
 	mov r0, #1
-	bl MapSys__Func_2008F28
+	bl MapSys__SwapScreens
 	ldr r1, [r4, #0xe0]
 	ldr r0, [r4, #0xf0]
 	orr r1, r1, #0x200
@@ -2154,7 +2630,7 @@ _0200A9B0:
 	cmp r1, r0
 	bge _0200AA04
 	mov r0, #0
-	bl MapSys__Func_2008F28
+	bl MapSys__SwapScreens
 	ldr r1, [r4, #0xe0]
 	ldr r0, [r4, #0xf0]
 	orr r1, r1, #0x200
@@ -2171,30 +2647,79 @@ _0200AA04:
 #endif
 }
 
-BOOL MapSys__Func_200AA18(MapSys *work)
+BOOL MapSys__CheckLookReturnedTwoScreens(MapSys *work)
 {
     MapSysCamera *camera = &mapCamera.camera[0];
 
-    if (work->field_8 >= 0)
+    if (work->lookSpeed >= 0)
         return camera->disp_pos.y + camera->targetOffset[1].y >= gPlayerList[camera->targetPlayerID]->objWork.position.y;
     else
         return camera->disp_pos.y + camera->targetOffset[1].y <= gPlayerList[camera->targetPlayerID]->objWork.position.y;
 }
 
-BOOL MapSys__Func_200AA84(MapSys *work, s32 id)
+BOOL MapSys__CheckLookReturned(MapSys *work, s32 id)
 {
     MapSysCamera *camera = &mapCamera.camera[id];
 
-    if (work->field_8 >= 0)
+    if (work->lookSpeed >= 0)
         return camera->disp_pos.y + camera->targetOffset[1].y >= gPlayerList[camera->targetPlayerID]->objWork.position.y;
     else
         return camera->disp_pos.y + camera->targetOffset[1].y <= gPlayerList[camera->targetPlayerID]->objWork.position.y;
 }
 
-NONMATCH_FUNC void MapSys__Func_200AAF8(MapSys *work)
+// Stops the camera when it can't go on looking up or down. Returns TRUE if it had to.
+NONMATCH_FUNC BOOL MapSys__HandleLookBoundsTwoScreens(MapSys *work)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[0];
+    fx32 limit;
 
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED) != 0)
+        return FALSE;
+
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP) == 0)
+    {
+        if (IsLookGoingUp(work))
+        {
+            if (camera->disp_pos.y > camera->boundsT)
+                return FALSE;
+
+            camera->disp_pos.y = camera->boundsT;
+        }
+        else
+        {
+            limit = GetTargetPlayerY(camera) - camera->scale.y * LOOK_UP_PLAYER_Y_TOP_SCREEN;
+            if (camera->disp_pos.y < limit)
+                return FALSE;
+
+            camera->disp_pos.y = limit;
+            if (camera->disp_pos.y < camera->boundsT)
+                camera->disp_pos.y = camera->boundsT;
+        }
+    }
+    else
+    {
+        if (IsLookGoingUp(work))
+        {
+            limit = GetTargetPlayerY(camera) - camera->scale.y * LOOK_DOWN_PLAYER_Y_BOTTOM_SCREEN;
+            if (camera->disp_pos.y > limit)
+                return FALSE;
+
+            camera->disp_pos.y = limit;
+            if (camera->boundsB < camera->disp_pos.y + camera->scale.y * HW_LCD_HEIGHT)
+                camera->disp_pos.y = camera->boundsB - camera->scale.y * HW_LCD_HEIGHT;
+        }
+        else
+        {
+            limit = camera->boundsB - camera->scale.y * HW_LCD_HEIGHT;
+            if (camera->disp_pos.y < limit)
+                return FALSE;
+
+            camera->disp_pos.y = limit;
+        }
+    }
+
+    return TRUE;
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -2299,10 +2824,46 @@ _0200AC50:
 #endif
 }
 
-NONMATCH_FUNC void MapSys__Func_200AC64(MapSys *work, s32 id)
+// The same with a screen for each camera.
+NONMATCH_FUNC BOOL MapSys__HandleLookBounds(MapSys *work, s32 id)
 {
 #ifdef NON_MATCHING
+    MapSysCamera *camera = &mapCamera.camera[id];
+    fx32 limit;
 
+    if (IsLookGoingUp(work))
+    {
+        if (camera->disp_pos.y <= camera->boundsT)
+        {
+            camera->disp_pos.y = camera->boundsT;
+            return TRUE;
+        }
+
+        limit = GetTargetPlayerY(camera) - camera->scale.y * LOOK_UP_PLAYER_Y;
+        if (camera->disp_pos.y <= limit)
+        {
+            camera->disp_pos.y = limit;
+            return TRUE;
+        }
+    }
+    else
+    {
+        // The bound is the one of the screen's bottom, taken as its top's: MapSys__HandleCamBoundsY stops it before.
+        if (camera->disp_pos.y >= camera->boundsB)
+        {
+            camera->disp_pos.y = camera->boundsB;
+            return TRUE;
+        }
+
+        limit = GetTargetPlayerY(camera) - camera->scale.y * LOOK_DOWN_PLAYER_Y;
+        if (camera->disp_pos.y >= limit)
+        {
+            camera->disp_pos.y = limit;
+            return TRUE;
+        }
+    }
+
+    return FALSE;
 #else
     // clang-format off
 	ldr r3, =mapCamera
@@ -2432,14 +2993,14 @@ void MapSys__CamLook_HandlePlayerLookUpDown(MapSys *work)
 
         if ((work->flags & MAPSYS_FLAG_LOOKING_UP) != 0)
         {
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_10000;
-            work->field_8      = 0;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOKING;
+            work->lookSpeed      = 0;
             work->stateCamLook = MapSys__CamLook_LookingUp;
         }
         else
         {
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_10000;
-            work->field_8      = 0;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOKING;
+            work->lookSpeed      = 0;
             work->stateCamLook = MapSys__CamLook_LookingDown;
         }
     }
@@ -2451,10 +3012,10 @@ void MapSys__CamLook_LookingUp(MapSys *work)
 
     if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_40000) != 0)
     {
-        work->field_8      = FLOAT_TO_FX32(0.0);
+        work->lookSpeed      = FLOAT_TO_FX32(0.0);
         work->stateCamLook = MapSys__CamLook_LookUpIdle;
 
-        mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+        mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
     }
     else
     {
@@ -2462,23 +3023,23 @@ void MapSys__CamLook_LookingUp(MapSys *work)
 
         if ((player->inputKeyDown & PAD_KEY_UP) == 0 || (player->actionState != PLAYER_ACTION_LOOKUP_01 && player->actionState != PLAYER_ACTION_LOOKUP_02))
         {
-            work->field_8      = FLOAT_TO_FX32(0.0);
+            work->lookSpeed      = FLOAT_TO_FX32(0.0);
             work->stateCamLook = MapSys__CamLook_LookUpIdle;
 
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
         }
         else
         {
-            work->field_8 = -MultiplyFX(camera->scale.y, FLOAT_TO_FX32(4.0));
+            work->lookSpeed = -MultiplyFX(camera->scale.y, FLOAT_TO_FX32(4.0));
         }
     }
 }
 
 void MapSys__CamLook_LookUpIdle(MapSys *work)
 {
-    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
 
-    work->field_8 = MultiplyFX(mapCamera.camera[0].scale.y, FLOAT_TO_FX32(16.0));
+    work->lookSpeed = MultiplyFX(mapCamera.camera[0].scale.y, FLOAT_TO_FX32(16.0));
 }
 
 void MapSys__CamLook_LookingDown(MapSys *work)
@@ -2487,10 +3048,10 @@ void MapSys__CamLook_LookingDown(MapSys *work)
 
     if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_40000) != 0)
     {
-        work->field_8      = FLOAT_TO_FX32(0.0);
+        work->lookSpeed      = FLOAT_TO_FX32(0.0);
         work->stateCamLook = MapSys__CamLook_LookDownIdle;
 
-        mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+        mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
     }
     else
     {
@@ -2498,34 +3059,34 @@ void MapSys__CamLook_LookingDown(MapSys *work)
 
         if ((player->inputKeyDown & PAD_KEY_DOWN) == 0 || (player->actionState != PLAYER_ACTION_CROUCH && player->actionState != PLAYER_ACTION_CROUCH_EXIT))
         {
-            work->field_8      = FLOAT_TO_FX32(0.0);
+            work->lookSpeed      = FLOAT_TO_FX32(0.0);
             work->stateCamLook = MapSys__CamLook_LookDownIdle;
 
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
         }
         else
         {
-            work->field_8 = MultiplyFX(camera->scale.y, FLOAT_TO_FX32(4.0));
+            work->lookSpeed = MultiplyFX(camera->scale.y, FLOAT_TO_FX32(4.0));
         }
     }
 }
 
 void MapSys__CamLook_LookDownIdle(MapSys *work)
 {
-    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_20000;
+    mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
 
-    work->field_8 = -MultiplyFX(mapCamera.camera[0].scale.y, FLOAT_TO_FX32(16.0));
+    work->lookSpeed = -MultiplyFX(mapCamera.camera[0].scale.y, FLOAT_TO_FX32(16.0));
 }
 
 void MapSys__CamLook_Reset(MapSys *work)
 {
-    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_10000;
-    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_20000;
+    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_LOOKING;
+    mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_LOOK_RETURNING;
 
     work->flags &= ~MAPSYS_FLAG_LOOKING_UP;
     work->flags &= ~MAPSYS_FLAG_LOOKING_DOWN;
     work->timer        = 0;
-    work->field_8      = 0;
+    work->lookSpeed      = 0;
     work->stateCamLook = MapSys__HandleCameraLookUpDown;
 }
 
@@ -2541,14 +3102,14 @@ void MapSys__HandleCameraScreenSwap(void)
             renderCurrentDisplay = GX_DISP_SELECT_MAIN_SUB;
 
             mapCamera.camControl.flags &= ~MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_200;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED;
         }
         else
         {
             renderCurrentDisplay = GX_DISP_SELECT_SUB_MAIN;
 
             mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_CAM_B_ON_TOP;
-            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_200;
+            mapCamera.camControl.flags |= MAPSYS_CAMERACTRL_FLAG_SCREENS_SWAPPED;
         }
     }
 }

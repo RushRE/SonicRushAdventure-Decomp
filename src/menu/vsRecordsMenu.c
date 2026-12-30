@@ -4,7 +4,7 @@
 #include <game/graphics/background.h>
 #include <game/file/fileUnknown.h>
 #include <game/text/fontAnimator.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 #include <game/util/fontConversion.h>
 #include <game/audio/sysSound.h>
 #include <game/input/padInput.h>
@@ -43,9 +43,9 @@ static u16 VSRecordsMenu_GetNetworkRingBattleRecord(SaveVsRecordType type);
 // INLINE FUNCTIONS
 // --------------------
 
-RUSH_INLINE Unknown2056570 *GetUnknownFromType(VSRecordsMenu *work, u16 type)
+RUSH_INLINE TileCanvas *GetUnknownFromType(VSRecordsMenu *work, u16 type)
 {
-    return (Unknown2056570 *)work->digitUnknown + type;
+    return (TileCanvas *)work->digitUnknown + type;
 }
 
 // --------------------
@@ -159,9 +159,9 @@ void InitVSRecordsMenuUnknown(VSRecordsMenu *work)
         {
             for (r = 0; r < SAVE_VSRECORD_COUNT; r++)
             {
-                Unknown2056570__Init(&work->digitUnknown[n][t][r], GRAPHICS_ENGINE_A, BACKGROUND_2, 0, startX, startY, PIXEL_TO_TILE(32), PIXEL_TO_TILE(16), digitPixels, 0,
+                TileCanvas__Init(&work->digitUnknown[n][t][r], GRAPHICS_ENGINE_A, BACKGROUND_2, 0, startX, startY, PIXEL_TO_TILE(32), PIXEL_TO_TILE(16), digitPixels, 0,
                                      vramTile);
-                Unknown2056570__Func_2056688(&work->digitUnknown[n][t][r], 0);
+                TileCanvas__WriteMappings(&work->digitUnknown[n][t][r], 0);
 
                 digitPixels += 4 * 0x20;
                 vramTile += 8 * 0x20;
@@ -208,7 +208,7 @@ void ReleaseVSRecordsMenuUnknown(VSRecordsMenu *work)
         {
             for (s32 r = 0; r < SAVE_VSRECORD_COUNT; r++)
             {
-                Unknown2056570__Func_2056670(&work->digitUnknown[n][t][r]);
+                TileCanvas__Release(&work->digitUnknown[n][t][r]);
             }
         }
     }
@@ -229,7 +229,7 @@ void VSRecordsMenu_Main_EnterRecords(void)
 
     if (work->timer < 24)
     {
-        s32 offset                   = Unknown2051334__Func_2051534(128, 0, 24, work->timer, FLOAT_TO_FX32(2.0));
+        s32 offset                   = InterpolateEased(128, 0, 24, work->timer, FLOAT_TO_FX32(2.0));
         work->aniWirelessStats.pos.x = 16;
         work->aniWirelessStats.pos.y = 48 - offset;
         work->aniNetworkStats.pos.x  = 16;
@@ -274,7 +274,7 @@ void VSRecordsMenu_Main_ExitRecords(void)
 
     if (work->timer < 24)
     {
-        s32 offset                   = Unknown2051334__Func_2051534(0, 128, 24, work->timer, FLOAT_TO_FX32(0.0));
+        s32 offset                   = InterpolateEased(0, 128, 24, work->timer, FLOAT_TO_FX32(0.0));
         work->aniWirelessStats.pos.x = 16;
         work->aniWirelessStats.pos.y = 48 - offset;
         work->aniNetworkStats.pos.x  = 16;
@@ -336,7 +336,7 @@ NONMATCH_FUNC void InitVSRecordsMenuDigits(VSRecordsMenu *work, u16 type)
 #ifdef NON_MATCHING
     if (type < 12)
     {
-        Unknown2056570 *unknown = GetUnknownFromType(work, type);
+        TileCanvas *unknown = GetUnknownFromType(work, type);
 
         s32 record;
 
@@ -368,29 +368,20 @@ NONMATCH_FUNC void InitVSRecordsMenuDigits(VSRecordsMenu *work, u16 type)
 
         FontFile *font = FontWindow__GetFont(work->fontWindow);
 
-        s32 digit0 = record;
-        s32 digit1 = record % 1000;
-        s32 digit2 = record % 1000 % 100;
-        s32 digit3 = record % 1000 % 100 % 10;
-
-        // digit0 /= 1000;
-        // digit1 /= 100;
-        // digit2 /= 10;
-
         s32 digits[4];
-        digits[0] = digit0;
-        digits[1] = digit1;
-        digits[2] = digit2;
-        digits[3] = digit3;
+        digits[0] = record / 1000;
+        digits[1] = record % 1000 / 100;
+        digits[2] = record % 1000 % 100 / 10;
+        digits[3] = record % 1000 % 100 % 10;
 
         s32 character = GetFontCharacterFromUTF('0');
         s32 startY    = 0;
         for (s32 i = 0; i < 4; i++)
         {
-            FontFile__Func_2052DD0(font, character + digits[i], 0, unknown, startY, 0, 0, 0, 0);
+            FontFile__DrawCharacterOnCanvas(font, character + digits[i], 0, unknown, startY, 0, 0, 0, 0);
             startY += 8;
         }
-        Unknown2056570__Func_2056B8C(unknown);
+        TileCanvas__UploadAll(unknown);
     }
 #else
     // clang-format off
@@ -480,13 +471,13 @@ _02173AA4:
 	mov r1, r1, lsr #0x10
 	add r3, r6, r5
 	str r4, [sp, #0x10]
-	bl FontFile__Func_2052DD0
+	bl FontFile__DrawCharacterOnCanvas
 	add r9, r9, #1
 	cmp r9, #4
 	add r10, r10, #8
 	blt _02173AA4
 	add r0, r6, r5
-	bl Unknown2056570__Func_2056B8C
+	bl TileCanvas__UploadAll
 	add sp, sp, #0x24
 	ldmia sp!, {r4, r5, r6, r7, r8, r9, r10, r11, pc}
 

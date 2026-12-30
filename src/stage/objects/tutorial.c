@@ -479,17 +479,17 @@ Tutorial *CreateTutorial(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
     FontWindowAnimator__Init(work->fontWindowAnimator);
     FontWindowAnimator__Load2(work->fontWindowAnimator, &work->fontWindow, 0, FONTWINDOWANIMATOR_ARC_WIN_SIMPLE, ARCHIVE_WIN_SIMPLE_LZ7_FILE_WIN_SIMPLE_C_BBG, PIXEL_TO_TILE(0),
                               PIXEL_TO_TILE(0), PIXEL_TO_TILE(HW_LCD_WIDTH), PIXEL_TO_TILE(64), GRAPHICS_ENGINE_A, SPRITE_PRIORITY_0, SPRITE_ORDER_3, palette2);
-    FontUnknown2058D78__Func_2058D54(&work->fontUnknown);
-    FontUnknown2058D78__Init(&work->fontUnknown, &work->fontAnimator, 0, 8, 1, GRAPHICS_ENGINE_B, SPRITE_PRIORITY_0, SPRITE_ORDER_1, palette1);
-    FontUnknown2058D78__LoadPalette2(&work->fontUnknown);
+    FontSpriteCopy__Init(&work->fontSpriteCopy);
+    FontSpriteCopy__Setup(&work->fontSpriteCopy, &work->fontAnimator, 0, 8, 1, GRAPHICS_ENGINE_B, SPRITE_PRIORITY_0, SPRITE_ORDER_1, palette1);
+    FontSpriteCopy__LoadPalette(&work->fontSpriteCopy);
     FontWindowAnimator__Init(&work->fontWindowAnimator[1]);
     FontWindowAnimator__Load2(&work->fontWindowAnimator[1], &work->fontWindow, 8, FONTWINDOWANIMATOR_ARC_WIN_SIMPLE, ARCHIVE_WIN_SIMPLE_LZ7_FILE_WIN_SIMPLE_C_BBG, PIXEL_TO_TILE(0),
                               PIXEL_TO_TILE(0), PIXEL_TO_TILE(HW_LCD_WIDTH), PIXEL_TO_TILE(64), GRAPHICS_ENGINE_B, SPRITE_PRIORITY_0, SPRITE_ORDER_3, palette2);
     FontWindowMWControl__Init(&work->fontMWControl);
     FontWindowMWControl__Load(&work->fontMWControl, &work->fontWindow, 0, FONTWINDOWMW_FILL, 184, 16, GRAPHICS_ENGINE_A, SPRITE_PRIORITY_0, SPRITE_ORDER_2, palette3);
-    FontAnimator__SetCallbackType(&work->fontAnimator, 1);
+    FontAnimator__SetPaletteID(&work->fontAnimator, 1);
     FontAnimator__LoadPaletteFunc2(&work->fontAnimator);
-    FontUnknown2058D78__LoadPalette2(&work->fontUnknown);
+    FontSpriteCopy__LoadPalette(&work->fontSpriteCopy);
 
     MI_CpuCopy8(((16 * sizeof(GXRgb)) * palette1) + VRAM_OBJ_PLTT, &gObjDrawPalette2[16 * palette1], 16 * sizeof(GXRgb));
     MI_CpuCopy8(((16 * sizeof(GXRgb)) * palette1) + VRAM_OBJ_PLTT, &gObjDrawPalette1[16 * palette1], 16 * sizeof(GXRgb));
@@ -585,7 +585,7 @@ void Tutorial_Destructor(Task *task)
     }
 
     FontWindowMWControl__Release(&work->fontMWControl);
-    FontUnknown2058D78__Release(&work->fontUnknown, &work->fontAnimator);
+    FontSpriteCopy__Release(&work->fontSpriteCopy, &work->fontAnimator);
     FontAnimator__Release(&work->fontAnimator);
     FontWindowAnimator__Release(&work->fontWindowAnimator[0]);
     FontWindowAnimator__Release(&work->fontWindowAnimator[1]);
@@ -660,7 +660,7 @@ void Tutorial_State_Active(Tutorial *work)
                 s16 y = (work->characterIconPos.y + offset);
                 if (x > -HW_LCD_WIDTH && x < HW_LCD_WIDTH && y >= -64 && y < HW_LCD_HEIGHT)
                 {
-                    FontWindowAnimator__Func_2059B88(&work->fontWindowAnimator[i], x, y);
+                    FontWindowAnimator__SetSpritePosition(&work->fontWindowAnimator[i], x, y);
                     FontWindowAnimator__Draw(&work->fontWindowAnimator[i]);
                 }
 
@@ -997,7 +997,7 @@ void Tutorial_StateTalk_PracticeSelection(Tutorial *work)
 
     FontWindowMWControl__SetPosition(&work->fontMWControl, 64, 16 * work->selection + 8);
     FontWindowMWControl__Draw(&work->fontMWControl);
-    FontWindowMWControl__CallWindowFunc2(&work->fontMWControl);
+    FontWindowMWControl__DrawSprites(&work->fontMWControl);
 }
 
 void Tutorial_StateTalk_SkipTutorialTalk(Tutorial *work)
@@ -1680,12 +1680,12 @@ void HandleTutorialNextPrompt(Tutorial *work)
         y += BOTTOM_SCREEN_CAMERA_OFFSET;
         if (x <= -HW_LCD_WIDTH || x >= HW_LCD_WIDTH || y < -64 || y >= HW_LCD_HEIGHT)
         {
-            FontUnknown2058D78__EnableFlags(&work->fontUnknown, 0x40);
+            FontSpriteCopy__EnableFlags(&work->fontSpriteCopy, 0x40);
         }
         else
         {
-            FontUnknown2058D78__DisableFlags(&work->fontUnknown, 0x40);
-            FontUnknown2058D78__Func_2058F2C(&work->fontUnknown, x, y);
+            FontSpriteCopy__DisableFlags(&work->fontSpriteCopy, 0x40);
+            FontSpriteCopy__SetPosition(&work->fontSpriteCopy, x, y);
         }
 
         FontAnimator__Draw(&work->fontAnimator);

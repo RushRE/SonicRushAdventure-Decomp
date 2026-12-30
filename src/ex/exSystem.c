@@ -35,7 +35,11 @@ struct TEMP_STATIC_VARS
     ExSysTaskStatus sStatus;
 };
 
+#ifdef NON_MATCHING
+struct TEMP_STATIC_VARS exSysTask__sVars;
+#else
 NOT_DECOMPILED struct TEMP_STATIC_VARS exSysTask__sVars;
+#endif
 
 // NOT_DECOMPILED u8 sLives;
 

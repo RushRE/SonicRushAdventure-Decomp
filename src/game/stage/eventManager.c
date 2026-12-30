@@ -99,8 +99,27 @@
 #include <stage/boss/bossF.h>
 
 // --------------------
-// TEMP
+// VARIABLES
 // --------------------
+
+#ifdef NON_MATCHING
+
+EventManagerStaticVars EventManager__sVars;
+
+// How each kind of event is made, and how far out of the screen
+void (*Map__CreateObjectLists[3])(EventManager *work, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags) = {
+    EventManager__CreateStageObjects,
+    EventManager__CreateRingObjects,
+    EventManager__CreateDecorObjects,
+};
+
+u16 *gm_evemgr_create_size_tbl[3] = {
+    &EventManager__sVars.viewOffset,
+    &EventManager__sVars.ringViewOffset,
+    &EventManager__sVars.decorViewOffset,
+};
+
+#else
 
 NOT_DECOMPILED EventManagerStaticVars EventManager__sVars;
 
@@ -117,8 +136,22 @@ NOT_DECOMPILED void *objectLayout;
 NOT_DECOMPILED void *ringLayout;
 NOT_DECOMPILED void *decorLayout;
 
-NOT_DECOMPILED void (*Map__CreateObjectLists[3])(EventManager *work, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-NOT_DECOMPILED void *gm_evemgr_create_size_tbl;
+NOT_DECOMPILED void (*Map__CreateObjectLists[3])(EventManager *work, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+NOT_DECOMPILED u16 *gm_evemgr_create_size_tbl[3];
+
+#endif
+
+// --------------------
+// CONSTANTS
+// --------------------
+
+// The stage's events are in blocks of 256 x 256 pixels, and their place is from their block's corner
+#define EVENT_BLOCK_SIZE  256
+#define EVENT_BLOCK_SHIFT 8
+
+#define EVENT_REMOVED 0xFF // the X of an event that isn't to be made again
+
+#define MAPOBJECT_FLAG_ENFORCE 0x4000
 
 // --------------------
 // ENUMS
@@ -714,12 +747,12 @@ const CreateObjectFunc stageObjectSpawnList[MAPOBJECT_COUNT] = {
 
     // "Internal" Objects
     [MAPOBJECT_260] = (CreateObjectFunc)Boss5MapChunk__Create,
-    [MAPOBJECT_261] = (CreateObjectFunc)Boss5Icicle2__Create,
+    [MAPOBJECT_261] = (CreateObjectFunc)Boss5HangingIcicle__Create,
     [MAPOBJECT_262] = (CreateObjectFunc)Boss5FreezeArea__Create,
     [MAPOBJECT_263] = (CreateObjectFunc)Boss5IcicleSpawner__Create,
     [MAPOBJECT_264] = (CreateObjectFunc)Boss5MissileLauncher__Create,
     [MAPOBJECT_265] = (CreateObjectFunc)Boss5Core__Create,
-    [MAPOBJECT_266] = (CreateObjectFunc)Boss5Unknown21748C4__Create,
+    [MAPOBJECT_266] = (CreateObjectFunc)Boss5WaterArea__Create,
     [MAPOBJECT_267] = (CreateObjectFunc)Boss5EnemyFish__Create,
     [MAPOBJECT_268] = (CreateObjectFunc)Boss5LifeSupport__Create,
     [MAPOBJECT_269] = (CreateObjectFunc)Boss5Shutter__Create,
@@ -748,7 +781,7 @@ const CreateObjectFunc stageObjectSpawnList[MAPOBJECT_COUNT] = {
     [MAPOBJECT_292] = (CreateObjectFunc)Boss5Missile__Create,
     [MAPOBJECT_293] = (CreateObjectFunc)CreateBoss5Icicle,
     [MAPOBJECT_294] = (CreateObjectFunc)Boss5PlayerFreezeEffect__Create,
-    [MAPOBJECT_295] = (CreateObjectFunc)Boss5EnemyFish2__Create,
+    [MAPOBJECT_295] = (CreateObjectFunc)Boss5SeaFish__Create,
     [MAPOBJECT_296] = (CreateObjectFunc)Boss6__Create,
     [MAPOBJECT_297] = (CreateObjectFunc)Boss6Platform__Create,
     [MAPOBJECT_298] = (CreateObjectFunc)Boss6EnemyA__Create,
@@ -869,9 +902,9 @@ static const u8 EventManager__StageAllocFlags[STAGE_COUNT] = {
 // static void EventManager__CreateAllEvents(EventManager *work);
 // static void EventManager__CreateEventsInRect(EventManager *work, s32 id, s32 flags);
 // static void EventManager__CreateEventLCD(EventManager *work, s32 id, s32 flags);
-// static void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-// static void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
-// static void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags);
+// static void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+// static void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
+// static void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
 
 // --------------------
 // FUNCTIONS
@@ -890,8 +923,8 @@ void EventManager__Create(void)
 
     EventManager__sVars.task       = task;
     EventManager__sVars.viewOffset = 256;
-    EventManager__sVars.field_0    = 16;
-    EventManager__sVars.field_4    = 256;
+    EventManager__sVars.ringViewOffset    = 16;
+    EventManager__sVars.decorViewOffset    = 256;
 
     TaskInitWork8(work);
 
@@ -1144,8 +1177,8 @@ void EventManager__Destructor(Task *task)
 
     EventManager__sVars.task       = NULL;
     EventManager__sVars.viewOffset = 0;
-    EventManager__sVars.field_0    = 0;
-    EventManager__sVars.field_4    = 0;
+    EventManager__sVars.ringViewOffset    = 0;
+    EventManager__sVars.decorViewOffset    = 0;
 }
 
 void EventManager__Main(void)
@@ -1309,9 +1342,72 @@ _020381C4:
 #endif
 }
 
-NONMATCH_FUNC void EventManager__CreateEventsInRect(EventManager *work, s32 id, s32 flags){
 #ifdef NON_MATCHING
+typedef void (*EventManagerSpawnFunc)(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags);
 
+// Makes what is in the blocks of the stage a camera sees, of each of the three kinds of events.
+RUSH_INLINE void CreateEventsInView(EventManager *work, MapSysCamera *camera, s32 viewHeight, s32 lastX, s32 lastY, EventManagerSpawnFunc *spawnFunc, s32 flags)
+{
+    ViewRect r_on, r_off;
+
+    r_off.left   = FX32_TO_WHOLE(camera->disp_pos.x);
+    r_off.top    = FX32_TO_WHOLE(camera->disp_pos.y);
+    r_off.right  = FX32_TO_WHOLE(camera->disp_pos.x + camera->scale.x * HW_LCD_WIDTH);
+    r_off.bottom = FX32_TO_WHOLE(camera->disp_pos.y + camera->scale.y * viewHeight);
+
+    for (u8 t = 0; t < ARRAY_COUNT(Map__CreateObjectLists); t++)
+    {
+        s32 viewOffset = *gm_evemgr_create_size_tbl[t];
+        *spawnFunc     = Map__CreateObjectLists[t];
+
+        r_on.left   = FX32_TO_WHOLE(camera->disp_pos.x) - viewOffset;
+        r_on.top    = FX32_TO_WHOLE(camera->disp_pos.y) - viewOffset;
+        r_on.right  = FX32_TO_WHOLE(camera->disp_pos.x + camera->scale.x * HW_LCD_WIDTH) + viewOffset;
+        r_on.bottom = FX32_TO_WHOLE(camera->disp_pos.y + camera->scale.y * viewHeight) + viewOffset;
+
+        s32 left   = MATH_MAX(r_on.left, 0);
+        s32 top    = MATH_MAX(r_on.top, 0);
+        s32 right  = MATH_MIN(r_on.right, lastX);
+        s32 bottom = MATH_MIN(r_on.bottom, lastY);
+
+        for (u16 blockY = top >> EVENT_BLOCK_SHIFT; blockY <= (bottom >> EVENT_BLOCK_SHIFT); blockY++)
+        {
+            for (u16 blockX = left >> EVENT_BLOCK_SHIFT; blockX <= (right >> EVENT_BLOCK_SHIFT); blockX++)
+            {
+                (*spawnFunc)(work, blockX, blockY, &r_on, &r_off, flags);
+            }
+        }
+    }
+}
+
+// The events of a block of the stage: how many there are, and then the events.
+RUSH_INLINE u16 *GetEventBlock(void *layout, s32 blockX, s32 blockY)
+{
+    u16 block = blockX + blockY * (((mapCamera.camControl.width - 1) >> EVENT_BLOCK_SHIFT) + 1);
+
+    return (u16 *)((u8 *)layout + ((u32 *)layout)[1 + block]);
+}
+
+RUSH_INLINE BOOL IsInRect(const ViewRect *rect, s32 x, s32 y, s32 border)
+{
+    return x >= rect->left + border && x <= rect->right - border && y >= rect->top + border && y <= rect->bottom - border;
+}
+
+// How far out of the view an object is made: not where one of the biggest ones is, but a third of the way to it.
+RUSH_INLINE s32 GetObjectMargin(MapObject *mapObject)
+{
+    return FX_DivS32(EventManager__sVars.viewOffset - GameObject__ViewOffsetTable[mapObject->id], 3);
+}
+#endif
+
+// Makes the events that come near of a camera.
+NONMATCH_FUNC void EventManager__CreateEventsInRect(EventManager *work, s32 id, s32 flags)
+{
+#ifdef NON_MATCHING
+    s32 lastX = mapCamera.camControl.width - 1;
+    s32 lastY = mapCamera.camControl.height - 1;
+
+    CreateEventsInView(work, &mapCamera.camera[id], HW_LCD_HEIGHT, lastX, lastY, &EventManager__sVars.objectSpawnFunc2, flags);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1440,9 +1536,14 @@ _02038398:
 #endif
 }
 
-NONMATCH_FUNC void EventManager__CreateEventLCD(EventManager *work, s32 id, s32 flags){
+// The same with the two screens as one.
+NONMATCH_FUNC void EventManager__CreateEventLCD(EventManager *work, s32 id, s32 flags)
+{
 #ifdef NON_MATCHING
+    s32 lastX = mapCamera.camControl.width - 1;
+    s32 lastY = mapCamera.camControl.height - 1;
 
+    CreateEventsInView(work, MapSys__GetCameraA(), HW_LCD_DUAL_HEIGHT, lastX, lastY, &EventManager__sVars.objectSpawnFunc, flags);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1574,9 +1675,37 @@ _02038588:
 #endif
 }
 
-NONMATCH_FUNC void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags){
+// Makes the objects and enemies of a block of the stage.
+NONMATCH_FUNC void EventManager__CreateStageObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags)
+{
 #ifdef NON_MATCHING
+    u16 *block           = GetEventBlock(EventManager__sVars.objectLayout, blockX, blockY);
+    u16 count            = *block;
+    MapObject *mapObject = (MapObject *)(block + 1);
 
+    for (u16 i = 0; i < count; i++, mapObject++)
+    {
+        if ((flags & EVENTMANAGER_CREATE_ENFORCE_ONLY) != 0 && (mapObject->flags & MAPOBJECT_FLAG_ENFORCE) == 0)
+            continue;
+
+        if (mapObject->x == EVENT_REMOVED)
+            continue;
+
+        s32 x = mapObject->x + blockX * EVENT_BLOCK_SIZE;
+        s32 y = mapObject->y + blockY * EVENT_BLOCK_SIZE;
+
+        if ((flags & EVENTMANAGER_CREATE_IN_RECT) != 0 && !IsInRect(r_on, x, y, GameObject__ViewOffsetTable[mapObject->id]))
+            continue;
+
+        if ((flags & EVENTMANAGER_CREATE_OUT_OF_VIEW) != 0 && x > r_off->left - GetObjectMargin(mapObject) && x < r_off->right + GetObjectMargin(mapObject)
+            && y > r_off->top - GetObjectMargin(mapObject) && y < r_off->bottom + GetObjectMargin(mapObject))
+            continue;
+
+        if (mapObject->id < MAPOBJECT_COUNT && stageObjectSpawnList[mapObject->id] != NULL)
+        {
+            stageObjectSpawnList[mapObject->id](mapObject, FX32_FROM_WHOLE(mapObject->x + blockX * EVENT_BLOCK_SIZE), FX32_FROM_WHOLE(mapObject->y + blockY * EVENT_BLOCK_SIZE), 0);
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1729,9 +1858,25 @@ _020387BC:
 #endif
 }
 
-NONMATCH_FUNC void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags){
+// Makes the rings of a block of the stage.
+NONMATCH_FUNC void EventManager__CreateRingObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags)
+{
 #ifdef NON_MATCHING
+    u16 *block       = GetEventBlock(EventManager__sVars.ringLayout, blockX, blockY);
+    u16 count        = *block;
+    MapRing *mapRing = (MapRing *)(block + 1);
 
+    for (u16 i = 0; i < count; i++, mapRing++)
+    {
+        if (mapRing->x == EVENT_REMOVED)
+            continue;
+
+        s32 x = mapRing->x + blockX * EVENT_BLOCK_SIZE;
+        s32 y = mapRing->y + blockY * EVENT_BLOCK_SIZE;
+
+        if (IsInRect(r_on, x, y, 0))
+            CreateStageRing3D(mapRing, FX32_FROM_WHOLE(x), FX32_FROM_WHOLE(y), FLOAT_TO_FX32(0.0));
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, lr}
@@ -1795,10 +1940,36 @@ _020388B8:
 #endif
 }
 
-NONMATCH_FUNC void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, u8 flags)
+// Makes the decorations of a block of the stage.
+NONMATCH_FUNC void EventManager__CreateDecorObjects(EventManager *evtMgr, s32 blockX, s32 blockY, ViewRect *r_on, ViewRect *r_off, s32 flags)
 {
 #ifdef NON_MATCHING
+    u16 *block         = GetEventBlock(EventManager__sVars.decorLayout, blockX, blockY);
+    u16 count          = *block;
+    MapDecor *mapDecor = (MapDecor *)(block + 1);
 
+    for (u16 i = 0; i < count; i++, mapDecor++)
+    {
+        if (mapDecor->x == EVENT_REMOVED)
+            continue;
+
+        s32 x          = mapDecor->x + blockX * EVENT_BLOCK_SIZE;
+        s32 y          = mapDecor->y + blockY * EVENT_BLOCK_SIZE;
+        s32 viewOffset = GameDecoration__ViewOffsetTable[mapDecor->id];
+
+        if ((flags & EVENTMANAGER_CREATE_IN_RECT) != 0 && !IsInRect(r_on, x, y, viewOffset))
+            continue;
+
+        if ((flags & EVENTMANAGER_CREATE_OUT_OF_VIEW) != 0)
+        {
+            s32 margin = (EventManager__sVars.decorViewOffset - viewOffset) >> 1;
+            if (x > r_off->left - margin && x < r_off->right + margin && y > r_off->top - margin && y < r_off->bottom + margin)
+                continue;
+        }
+
+        if (mapDecor->id < MAPDECOR_COUNT && stageDecorationSpawnList[mapDecor->id] != NULL)
+            stageDecorationSpawnList[mapDecor->id](mapDecor, FX32_FROM_WHOLE(x), FX32_FROM_WHOLE(y), 0);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}

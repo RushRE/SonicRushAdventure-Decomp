@@ -4,11 +4,46 @@
 #include <game/text/fontAnimatorCore.h>
 #include <game/text/messageController.h>
 #include <game/graphics/tileHelpers.h>
+#include <game/graphics/vramSystem.h>
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
+
+// --------------------
+// CONSTANTS
+// --------------------
+
+#define FONTANIMATOR_PALETTE_COUNT 9
+
+// --------------------
+// ENUMS
+// --------------------
+
+// What a text, or a copy of it, is shown on
+enum FontTargetType_
+{
+    FONTTARGET_BACKGROUND,
+    FONTTARGET_SPRITE,
+
+    FONTTARGET_NONE = 3,
+};
+typedef u32 FontTargetType;
+
+enum FontAnimatorFlags_
+{
+    FONTANIMATOR_FLAG_NONE = 0,
+
+    FONTANIMATOR_FLAG_DISABLE_PALETTE  = 1 << 0,
+    FONTANIMATOR_FLAG_DISABLE_PIXELS   = 1 << 1,
+    FONTANIMATOR_FLAG_DISABLE_MAPPINGS = 1 << 2,
+    FONTANIMATOR_FLAG_LOAD_PALETTE     = 1 << 3, // copied to VRAM at once, not at the next blank
+    FONTANIMATOR_FLAG_LOAD_PIXELS      = 1 << 4, // the same, for the pixels
+    FONTANIMATOR_FLAG_LOAD_MAPPINGS    = 1 << 5, // the same, for the mappings
+    FONTANIMATOR_FLAG_DISABLE_DRAW     = 1 << 6, // what changes is kept for when it is shown again
+};
+typedef u32 FontAnimatorFlags;
 
 // --------------------
 // TYPES
@@ -22,126 +57,128 @@ typedef void (*FontCallback)(u32 type, struct FontAnimator_ *animator, void *con
 // STRUCTS
 // --------------------
 
-typedef union FontAnimatorPalette_
+// The part of the hardware that shows a text
+typedef union FontTarget_
 {
     struct
     {
         BOOL useEngineB;
         u8 backgroundID;
         u8 paletteRow;
-        u16 field_6;
-        u8 *dstPixels;
-        u8 *pixelPtr;
+        u8 *vramPixels;
+        u16 *mappings;
     } background;
 
     struct
     {
         BOOL useEngineB;
-        u16 startX;
-        u16 startY;
+        s16 x;
+        s16 y;
         u8 oamPriority;
         u8 oamOrder;
         u8 paletteRow;
-        u8 field_B;
-        u16 *pixelPtr;
+        VRAMPixelKey vramPixels;
     } sprite;
-} FontAnimatorPalette;
+} FontTarget;
 
-typedef struct FontUnknown2058D78_
+// Shows the text of a FontAnimator in another place too
+typedef struct FontSpriteCopy_
 {
-    u32 flags;
-    u16 field_4;
-    u16 field_6;
-    FontField_9C unknown;
-    u32 paletteControlMode;
-    FontAnimatorPalette paletteControl;
-    struct FontUnknown2058D78_ *next;
+    FontAnimatorFlags flags;
+    u16 startX;
+    u16 startY;
+    FontRect changedRect;
+    FontTargetType targetType;
+    FontTarget target;
+    struct FontSpriteCopy_ *next;
     struct FontAnimator_ *parent;
-} FontUnknown2058D78;
+} FontSpriteCopy;
 
+// A text of a message file on a background or on sprites, written a number of characters at a time.
+// Its pixels are in cells of 4 by 2 tiles, the size of a 32x16 sprite.
 struct FontAnimator_
 {
     FontAnimatorCore base;
-    u32 flags;
-    u16 startX;
+    FontAnimatorFlags flags;
+    u16 startX; // in tiles
     u16 startY;
     u16 sizeX;
     u16 sizeY;
     u16 alignedSizeX; // sizeX but aligned to 4-tile intervals
     u16 alignedSizeY; // sizeY but aligned to 2-tile intervals
-    u16 field_18;
-    u16 field_1A;
-    u32 callbackType;
+    u16 cellShiftX;   // tiles across a cell, as a shift
+    u16 cellShiftY;
+    u32 paletteID; // palette of the text that doesn't ask for another
     MessageController msgControl;
     void *pixels;
-    u32 field_98;
-    FontField_9C field_9C;
-    u32 paletteControlMode;
-    FontAnimatorPalette paletteControl;
+    u32 field_98; // always 0
+    FontRect changedRect; // what isn't in VRAM yet
+    FontTargetType targetType;
+    FontTarget target;
     FontCallback callback;
     void *callbackContext;
-    FontUnknown2058D78 *unknownList;
+    FontSpriteCopy *copyList;
 };
 
 // --------------------
 // VARIABLES
 // --------------------
 
-NOT_DECOMPILED GXRgb FontAnimator__Palettes[9][4];
+extern const GXRgb FontAnimator__Palettes[FONTANIMATOR_PALETTE_COUNT][4];
 
 // --------------------
 // FUNCTIONS
 // --------------------
 
-NOT_DECOMPILED void FontAnimator__Init(FontAnimator *work);
-NOT_DECOMPILED u16 FontAnimator__LoadFont1(FontAnimator *work, struct FontWindow_ *window, u32 flags, u16 startX, u16 startY, u16 sizeX, u16 sizeY, BOOL useEngineB,
-                                           u8 backgroundID, u8 paletteRow, u32 startTile);
-NOT_DECOMPILED void FontAnimator__LoadFont2(FontAnimator *work, struct FontWindow_ *window, u32 flags, u16 startX, u16 startY, u16 sizeX, u16 sizeY, BOOL useEngineB,
-                                            u8 oamPriority, u8 oamOrder, u8 paletteRow);
-NOT_DECOMPILED void FontAnimator__Release(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__EnableFlags(FontAnimator *work, u32 flags);
-NOT_DECOMPILED void FontAnimator__DisableFlags(FontAnimator *work, u32 flags);
-NOT_DECOMPILED void FontAnimator__LoadMPCFile(FontAnimator *work, void *file);
-NOT_DECOMPILED void FontAnimator__SetCallbackType(FontAnimator *work, u32 type);
-NOT_DECOMPILED void FontAnimator__InitStartPos(FontAnimator *work, s32 x, s16 align);
-NOT_DECOMPILED void FontAnimator__AdvanceLine(FontAnimator *work, s16 a2);
-NOT_DECOMPILED void FontAnimator__AdvanceXPos(FontAnimator *work, s16 advance);
-NOT_DECOMPILED void FontAnimator__GetMsgPosition(FontAnimator *work, s16 *x, s16 *y);
-NOT_DECOMPILED void FontAnimator__SetCallback(FontAnimator *work, FontCallback callback, void *context);
-NOT_DECOMPILED void FontAnimator__SetMsgSequence(FontAnimator *work, u16 id);
-NOT_DECOMPILED u32 FontAnimator__GetCurrentSequence(FontAnimator *work);
-NOT_DECOMPILED u32 FontAnimator__GetSequenceDialogCount(FontAnimator *work);
-NOT_DECOMPILED u32 FontAnimator__GetDialogLineCount(FontAnimator *work, u16 id);
-NOT_DECOMPILED void FontAnimator__SetDialog(FontAnimator *work, u16 dialogID);
-NOT_DECOMPILED u32 FontAnimator__GetDialogID(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__LoadCharacters(FontAnimator *work, u16 count);
-NOT_DECOMPILED BOOL FontAnimator__IsEndOfLine(FontAnimator *work);
-NOT_DECOMPILED BOOL FontAnimator__AdvanceDialog(FontAnimator *work);
-NOT_DECOMPILED BOOL FontAnimator__IsLastDialog(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__ClearPixels(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__Draw(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__LoadMappingsFunc(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__LoadPaletteFunc(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__LoadPaletteFunc2(FontAnimator *work);
-NOT_DECOMPILED void FontAnimator__SetSpriteStartPos(FontAnimator *work, s16 x, s16 y);
+void FontAnimator__Init(FontAnimator *work);
+u16 FontAnimator__LoadFont1(FontAnimator *work, struct FontWindow_ *window, u32 flags, u16 startX, u16 startY, u16 sizeX, u16 sizeY, BOOL useEngineB, u8 backgroundID,
+                            u8 paletteRow, u32 startTile);
+void FontAnimator__LoadFont2(FontAnimator *work, struct FontWindow_ *window, u32 flags, u16 startX, u16 startY, u16 sizeX, u16 sizeY, BOOL useEngineB, u8 oamPriority,
+                             u8 oamOrder, u8 paletteRow);
+void FontAnimator__Release(FontAnimator *work);
+void FontAnimator__EnableFlags(FontAnimator *work, u32 flags);
+void FontAnimator__DisableFlags(FontAnimator *work, u32 flags);
+void FontAnimator__LoadMPCFile(FontAnimator *work, void *file);
+void FontAnimator__SetPaletteID(FontAnimator *work, u32 paletteID);
+void FontAnimator__InitStartPos(FontAnimator *work, s32 alignment, s16 startX);
+void FontAnimator__AdvanceLine(FontAnimator *work, s16 startY);
+void FontAnimator__AdvanceXPos(FontAnimator *work, s16 advance);
+void FontAnimator__GetMsgPosition(FontAnimator *work, s16 *x, s16 *y);
+void FontAnimator__SetCallback(FontAnimator *work, FontCallback callback, void *context);
+void FontAnimator__SetMsgSequence(FontAnimator *work, u16 id);
+u32 FontAnimator__GetCurrentSequence(FontAnimator *work);
+u32 FontAnimator__GetSequenceDialogCount(FontAnimator *work);
+u32 FontAnimator__GetDialogLineCount(FontAnimator *work, u16 id);
+void FontAnimator__SetDialog(FontAnimator *work, u16 dialogID);
+u32 FontAnimator__GetDialogID(FontAnimator *work);
+void FontAnimator__LoadCharacters(FontAnimator *work, u16 count);
+BOOL FontAnimator__IsEndOfLine(FontAnimator *work);
+BOOL FontAnimator__AdvanceDialog(FontAnimator *work);
+BOOL FontAnimator__IsLastDialog(FontAnimator *work);
+void FontAnimator__ClearPixels(FontAnimator *work);
+void FontAnimator__Draw(FontAnimator *work);
+void FontAnimator__LoadMappingsFunc(FontAnimator *work);
+void FontAnimator__LoadPaletteFunc(FontAnimator *work);
+void FontAnimator__LoadPaletteFunc2(FontAnimator *work);
+void FontAnimator__SetSpriteStartPos(FontAnimator *work, s16 x, s16 y);
 
-NOT_DECOMPILED void FontUnknown2058D78__Func_2058D54(FontUnknown2058D78 *work);
-NOT_DECOMPILED void FontUnknown2058D78__Init(FontUnknown2058D78 *work, FontAnimator *parent, u32 flags, u16 startX, u16 startY, BOOL useEngineB, u8 oamPriority, u8 oamOrder, u8 paletteRow);
-NOT_DECOMPILED void FontUnknown2058D78__Release(FontUnknown2058D78 *work, FontAnimator *a2);
-NOT_DECOMPILED void FontUnknown2058D78__EnableFlags(FontUnknown2058D78 *work, u32 mask);
-NOT_DECOMPILED void FontUnknown2058D78__DisableFlags(FontUnknown2058D78 *work, u32 mask);
-NOT_DECOMPILED void FontUnknown2058D78__LoadPalette2(FontUnknown2058D78 *work);
-NOT_DECOMPILED void FontUnknown2058D78__Func_2058F2C(FontUnknown2058D78 *work, s16 x, s16 y);
+void FontSpriteCopy__Init(FontSpriteCopy *work);
+void FontSpriteCopy__Setup(FontSpriteCopy *work, FontAnimator *parent, u32 flags, u16 startX, u16 startY, BOOL useEngineB, u8 oamPriority, u8 oamOrder, u8 paletteRow);
+void FontSpriteCopy__Release(FontSpriteCopy *work, FontAnimator *parent);
+void FontSpriteCopy__EnableFlags(FontSpriteCopy *work, u32 mask);
+void FontSpriteCopy__DisableFlags(FontSpriteCopy *work, u32 mask);
+void FontSpriteCopy__LoadPalette(FontSpriteCopy *work);
+void FontSpriteCopy__SetPosition(FontSpriteCopy *work, s16 x, s16 y);
 
-NOT_DECOMPILED void FontAnimator__Apply0(void);
-NOT_DECOMPILED void FontAnimator__Apply1(void);
-NOT_DECOMPILED void FontAnimator__LoadMappings(void);
-NOT_DECOMPILED void FontAnimator__LoadPalette(void);
-NOT_DECOMPILED void FontAnimator__LoadPalette2(void);
-NOT_DECOMPILED void FontAnimator__DefaultMessageCallback(void);
-NOT_DECOMPILED void FontAnimator__MessageCallback(void);
-NOT_DECOMPILED void FontAnimator__AddUnknown(void);
-NOT_DECOMPILED void FontAnimator__RemoveUnknown(void);
+void FontAnimator__DrawBackground(FontAnimator *work, FontTarget *target, FontAnimatorFlags flags, FontRect *rect, void *pixels);
+void FontAnimator__DrawSprites(FontAnimator *work, FontTarget *target, FontAnimatorFlags flags, FontRect *rect, void *pixels, u16 startX, u16 startY);
+void FontAnimator__LoadMappings(FontAnimator *work, FontTarget *target, FontAnimatorFlags flags, u16 startX, u16 startY);
+void FontAnimator__LoadBackgroundPalette(FontAnimator *work, FontTarget *target, FontAnimatorFlags flags);
+void FontAnimator__LoadSpritePalette(FontAnimator *work, FontTarget *target, FontAnimatorFlags flags);
+void FontAnimator__OnMessageCommand(int command, MessageController *msgControl, void *context);
+void FontAnimator__SetTextPalette(FontAnimator *work, u32 paletteID);
+void FontAnimator__AddCopy(FontAnimator *work, FontSpriteCopy *copy);
+void FontAnimator__RemoveCopy(FontAnimator *work, FontSpriteCopy *copy);
 
 #ifdef __cplusplus
 }

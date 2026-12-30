@@ -199,7 +199,7 @@ typedef struct SailPlayer_
     u32 field_24C;
     SailRival *sailRival;
     VecFx32 racePos;
-    s32 field_260;
+    u16 field_260;
     PaletteTexture paletteTex;
     u16 lightColor[3];
     void *shipSndHandles[2];

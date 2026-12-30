@@ -28,7 +28,7 @@ typedef struct Tutorial_
     u32 flags;
     FontWindow fontWindow;
     FontAnimator fontAnimator;
-    FontUnknown2058D78 fontUnknown;
+    FontSpriteCopy fontSpriteCopy;
     FontWindowAnimator fontWindowAnimator[2];
     FontWindowMWControl fontMWControl;
     Vec2Fx16 characterIconPos;

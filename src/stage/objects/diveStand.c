@@ -88,7 +88,8 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
                 if ((work->gameWork.mapObject->id == MAPOBJECT_143 && distance <= 8 * vertices->x)
                     || (work->gameWork.mapObject->id == MAPOBJECT_149 && distance >= 8 * vertices->x))
                 {
-                    *angles += 16;
+                    // stored, then read back and stored again if past level, as the original does
+                    *(vu16 *)angles += 16;
                     if ((s16)*angles > 0)
                         *angles = 0;
                     continue;
@@ -157,7 +158,7 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
             {
                 if (*angles != FLOAT_DEG_TO_IDX(0.0))
                 {
-                    *angles -= step;
+                    *(vu16 *)angles -= step; // stored before the test, as the original does
                     moved = TRUE;
                     if ((s16)*angles > 0)
                         *angles = 0;
@@ -287,13 +288,14 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
 
                 if (work->gameWork.mapObject->id == MAPOBJECT_143)
                 {
-                    collisionObject->ofst_x = (work->vertices[24][0].x) - 192;
+                    collisionObject->ofst_x = (work->vertices[24][0].x >> 9) - 192;
                     for (; v < 24; v++)
                     {
                         if (distance <= 8 * firstVertex->x)
                             break;
 
                         angle += work->angles[v];
+                        vertices = firstVertex; // one row behind
                         firstVertex += 2;
                     }
 
@@ -303,8 +305,11 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
                         firstVertex -= 2;
                     }
 
-                    collisionObject->ofst_y =
-                        -(vertices->y + ((MultiplyFX(FX_Div(distance - 8 * vertices->x, 8 * (firstVertex->x - vertices->x)), firstVertex->y - vertices->y)))) >> 9;
+                    // the segment's height is taken before the division, its low end read again after it
+                    fx32 height             = firstVertex->y - vertices->y;
+                    fx32 part               = FX_Div(distance - 8 * vertices->x, 8 * (firstVertex->x - vertices->x));
+                    fx32 rise               = MultiplyFX(part, height);
+                    collisionObject->ofst_y = -(vertices->y + rise) >> 9;
                     work->gameWork.objWork.userWork = 0x10000 - angle;
                 }
                 else
@@ -316,6 +321,7 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
                             break;
 
                         angle += work->angles[v];
+                        vertices = firstVertex; // one row behind
                         firstVertex += 2;
                     }
 
@@ -325,8 +331,11 @@ NONMATCH_FUNC void DiveStand__State_Active(DiveStand *work)
                         firstVertex -= 2;
                     }
 
-                    collisionObject->ofst_y =
-                        -(vertices->y + ((MultiplyFX(FX_Div(distance - 8 * vertices->x, 8 * (firstVertex->x - vertices->x)), firstVertex->y - vertices->y)))) >> 9;
+                    // the segment's height is taken before the division, its low end read again after it
+                    fx32 height             = firstVertex->y - vertices->y;
+                    fx32 part               = FX_Div(distance - 8 * vertices->x, 8 * (firstVertex->x - vertices->x));
+                    fx32 rise               = MultiplyFX(part, height);
+                    collisionObject->ofst_y = -(vertices->y + rise) >> 9;
                     work->gameWork.objWork.userWork = angle;
                 }
             }

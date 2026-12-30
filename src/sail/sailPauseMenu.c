@@ -13,7 +13,7 @@
 NOT_DECOMPILED StageTask *SailPauseMessage__Create(void);
 NOT_DECOMPILED StageTask *SailArriveMessageOptionFail__Create(void);
 NOT_DECOMPILED void SailRetireEvent__CreateFadeOut(void);
-NOT_DECOMPILED u16 SailMessageCommon__Func_21729F4(StageTask *work);
+NOT_DECOMPILED u16 SailMessageCommon__GetSelection(StageTask *work);
 
 // --------------------
 // FUNCTIONS
@@ -81,7 +81,7 @@ void SailReplayPauseMenu_Main(void)
 
     if (work->parent != NULL && IsStageTaskDestroyed(work->parent))
     {
-        work->selection = SailMessageCommon__Func_21729F4(work->parent);
+        work->selection = SailMessageCommon__GetSelection(work->parent);
         work->parent    = NULL;
     }
 
@@ -118,7 +118,7 @@ void SailPauseMenu_Main(void)
 
     if (work->parent != NULL && IsStageTaskDestroyed(work->parent))
     {
-        work->selection = SailMessageCommon__Func_21729F4(work->parent);
+        work->selection = SailMessageCommon__GetSelection(work->parent);
         work->parent    = NULL;
     }
 

@@ -55,12 +55,12 @@ BGUnknownTrigger *CreateBGUnknownTrigger(MapObject *mapObject, fx32 x, fx32 y, f
     {
         if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0)
         {
-            MapFarSys__Func_200B524(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_A);
+            MapFarSys__SetScrollID(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_A);
         }
         else
         {
-            MapFarSys__Func_200B524(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_A);
-            MapFarSys__Func_200B524(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_B);
+            MapFarSys__SetScrollID(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_A);
+            MapFarSys__SetScrollID(mx, my, mapObjectParam_height, GRAPHICS_ENGINE_B);
         }
 
         DestroyMapObject(mapObject);
@@ -109,7 +109,7 @@ BGUnknownTrigger *CreateBGUnknownTrigger(MapObject *mapObject, fx32 x, fx32 y, f
                     if (player->objWork.position.y >= work->gameWork.objWork.position.y - FLOAT_TO_FX32(64.0)
                         && player->objWork.position.y <= work->gameWork.objWork.position.y + FLOAT_TO_FX32(64.0))
                     {
-                        MapFarSys__Func_200B524(mx, my, mapObjectParam_height, i);
+                        MapFarSys__SetScrollID(mx, my, mapObjectParam_height, i);
                     }
                 }
             }
@@ -128,14 +128,14 @@ void BGUnknownTrigger_State_Active(BGUnknownTrigger *work)
     if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0)
     {
         if (CheckCameraInTriggerBounds(work, MapSys__GetCameraA()))
-            MapFarSys__Func_200B524(work->unknown.x, work->unknown.y, work->gameWork.mapObjectParam_height, GRAPHICS_ENGINE_A);
+            MapFarSys__SetScrollID(work->unknown.x, work->unknown.y, work->gameWork.mapObjectParam_height, GRAPHICS_ENGINE_A);
     }
     else
     {
         for (s32 i = 0; i < GRAPHICS_ENGINE_COUNT; i++)
         {
             if (CheckCameraInTriggerBounds(work, &mapCamera.camera[i]))
-                MapFarSys__Func_200B524(work->unknown.x, work->unknown.y, work->gameWork.mapObjectParam_height, i);
+                MapFarSys__SetScrollID(work->unknown.x, work->unknown.y, work->gameWork.mapObjectParam_height, i);
         }
     }
 }

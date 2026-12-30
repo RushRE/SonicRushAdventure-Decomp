@@ -23,6 +23,27 @@
 // Determine Block write size (aligned upwards to 0x80 bytes)
 #define SAVEGAME_BLOCK_PADDED_CARD_SIZE(blockSize) (SAVEGAME_BLOCK_CARD_SIZE(blockSize) + SAVEGAME_PAGE_PADDING(SAVEGAME_BLOCK_CARD_SIZE(blockSize)))
 
+// The card has four copies of the save, one after the other past the signature's page, and each block of a copy has its data twice.
+#define SAVEGAME_CARD_COPIES  4
+#define SAVEGAME_BLOCK_COPIES 2
+#define SAVEGAME_ALL_SECTIONS ((1 << SAVEGAME_BLOCK_COPIES) - 1)
+
+// Where the card has a copy of a block
+#define SAVEGAME_COPY_CARD_OFFSET(cardOffset, copy) ((cardOffset) + SAVEGAME_FILE_PADDED_CARD_SIZE * (copy) + SAVEGAME_PAGE_SIZE)
+
+// --------------------
+// ENUMS
+// --------------------
+
+enum SaveBlockState_
+{
+    SAVE_BLOCK_STATE_OK        = 0,
+    SAVE_BLOCK_STATE_CANT_READ = 2, // the card didn't answer
+    SAVE_BLOCK_STATE_DAMAGED   = 3, // something had to be left aside, but there is good data
+    SAVE_BLOCK_STATE_LOST      = 4, // no data has its checksum
+};
+typedef u32 SaveBlockState;
+
 // --------------------
 // TYPES
 // --------------------
@@ -50,7 +71,11 @@ typedef struct SaveIOBlock_
 // TEMP
 // --------------------
 
+#ifdef NON_MATCHING
+static const char aSonicRush2[] = SAVEGAME_FILE_SIGNATURE;
+#else
 NOT_DECOMPILED const char aSonicRush2[];
+#endif
 
 // --------------------
 // VARIABLES
@@ -170,18 +195,11 @@ const size_t sSaveGameBlockStructOffsets[9] = {
 // INLINE FUNCTIONS
 // --------------------
 
-#define GetSaveCRC(context, crc32_t, blockBuffer, blockSize, pageID)                                                                                                               \
-    {                                                                                                                                                                              \
-        MATH_CRC32Init(context);                                                                                                                                                   \
-        MATH_CRC32Update(crc32_t, context, &((SaveIOBlock *)blockBuffer)->header.writeCount, sizeof(((SaveIOBlock *)blockBuffer)->header.writeCount));                             \
-        MATH_CRC32Update(crc32_t, context, &((SaveIOBlock *)blockBuffer)->data[blockSize * pageID], blockSize);                                                                    \
-    }
-
 RUSH_INLINE BOOL CheckBlockValid(size_t cardOffset, SaveIOBlockHeader *blockHeaders)
 {
-    for (u16 p = 0; p < 4; p++)
+    for (u16 p = 0; p < SAVEGAME_CARD_COPIES; p++)
     {
-        if (!ReadFromCardBackup(cardOffset + SAVEGAME_FILE_PADDED_CARD_SIZE * p + SAVEGAME_PAGE_SIZE, &blockHeaders[p], sizeof(blockHeaders[p])))
+        if (!ReadFromCardBackup(SAVEGAME_COPY_CARD_OFFSET(cardOffset, p), &blockHeaders[p], sizeof(blockHeaders[p])))
         {
             return FALSE;
         }
@@ -198,6 +216,381 @@ RUSH_INLINE BOOL CanWriteToCard()
 
     return WriteToCardBackup(0, signatureW, sizeof(SAVEGAME_FILE_SIGNATURE));
 }
+
+#ifdef NON_MATCHING
+// The original has all of these expanded in SaveGame__SaveData, SaveGame__LoadData and SaveGame__LoadData2.
+
+// SaveGame__ClearData, expanded.
+RUSH_INLINE void ClearSaveBlocks(SaveGame *work, SaveBlockFlags flags)
+{
+    if ((flags & SAVE_BLOCK_FLAG_ALL) == SAVE_BLOCK_FLAG_ALL)
+    {
+        MI_CpuClear16(work, sizeof(SaveGame));
+    }
+    else
+    {
+        for (s32 b = 0; b < SAVE_BLOCK_COUNT; b++)
+        {
+            if (((1 << b) & flags) != 0)
+                MI_CpuClear16((u8 *)work + sSaveGameBlockStructOffsets[b], sSaveGameBlockSizes[b]);
+        }
+    }
+
+    for (u32 i = 0; i < ARRAY_COUNT(sSaveClearCallbackList); i++)
+    {
+        sSaveClearCallbackList[i](work, flags);
+    }
+}
+
+// Tells if the card has a save of this game.
+RUSH_INLINE SaveErrorTypes CheckSaveSignature(void)
+{
+    SaveErrorTypes error = SAVE_ERROR_NONE;
+    char *signature      = HeapAllocHead(HEAP_USER, sizeof(SAVEGAME_FILE_SIGNATURE));
+
+    if (ReadFromCardBackup(0, signature, sizeof(SAVEGAME_FILE_SIGNATURE)))
+    {
+        if (STD_CompareNString(signature, aSonicRush2, sizeof(SAVEGAME_FILE_SIGNATURE)) != 0)
+            error = SAVE_ERROR_INVALID_FORMAT;
+    }
+    else
+    {
+        error = SAVE_ERROR_CANT_LOAD;
+    }
+
+    HeapFree(HEAP_USER, signature);
+
+    return error;
+}
+
+// The checksum of a block: of its write count, then of its data.
+RUSH_INLINE u32 GetSaveBlockChecksum(const MATHCRC32Table *crcTable, u32 writeCount, const void *data, size_t size)
+{
+    MATHCRC32Context context;
+
+    MATH_CRC32Init(&context);
+    MATH_CRC32Update(crcTable, &context, &writeCount, sizeof(writeCount));
+    MATH_CRC32Update(crcTable, &context, data, size);
+
+    return MATH_CRC32GetHash(&context);
+}
+
+// Makes a block as it goes to the card, with its data twice.
+RUSH_INLINE SaveIOBlock *CreateSaveBlock(const MATHCRC32Table *crcTable, u32 writeCount, const void *data, size_t size)
+{
+    size_t cardSize    = SAVEGAME_BLOCK_CARD_SIZE(size);
+    SaveIOBlock *block = HeapAllocHead(HEAP_USER, cardSize);
+    MI_CpuClear16(block, cardSize);
+
+    block->header.checksum   = GetSaveBlockChecksum(crcTable, writeCount, data, size);
+    block->header.writeCount = writeCount;
+
+    for (s32 i = 0; i < SAVEGAME_BLOCK_COPIES; i++)
+    {
+        MI_CpuCopy16(data, &block->data[size * i], size);
+    }
+
+    return block;
+}
+
+// Tells which of the two copies of the data in a block have its checksum, a bit for each.
+RUSH_INLINE u32 GetValidSections(const MATHCRC32Table *crcTable, SaveIOBlock *block, size_t cardSize)
+{
+    u32 validSections = 0;
+    u32 size          = FX_DivS32(cardSize - sizeof(SaveIOBlockHeader), SAVEGAME_BLOCK_COPIES);
+
+    for (u32 i = 0; i < SAVEGAME_BLOCK_COPIES; i++)
+    {
+        u32 checksum = block->header.checksum;
+
+        if (checksum == GetSaveBlockChecksum(crcTable, block->header.writeCount, &block->data[size * i], size))
+            validSections |= 1 << i;
+    }
+
+    return validSections;
+}
+
+// Reads a block from the card and checks it.
+RUSH_INLINE SaveBlockState ReadSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, SaveIOBlock *block, size_t cardSize, u32 *validSections)
+{
+    *validSections = 0;
+
+    if (!ReadFromCardBackup(cardOffset, block, cardSize))
+        return SAVE_BLOCK_STATE_CANT_READ;
+
+    *validSections = GetValidSections(crcTable, block, cardSize);
+
+    if (*validSections == 0)
+        return SAVE_BLOCK_STATE_LOST;
+
+    if (*validSections != SAVEGAME_ALL_SECTIONS)
+        return SAVE_BLOCK_STATE_DAMAGED;
+
+    return SAVE_BLOCK_STATE_OK;
+}
+
+// Sorts the four copies the card has of a block, from the oldest to the newest.
+RUSH_INLINE void SortSaveBlocks(SaveIOBlockHeader *blockHeaders, SaveIOBlockHeader **sortedHeaders)
+{
+    for (u16 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        sortedHeaders[c] = &blockHeaders[c];
+    }
+
+    for (u16 i = 0; i < SAVEGAME_CARD_COPIES - 1; i++)
+    {
+        for (u16 c = 0; c < SAVEGAME_CARD_COPIES - 1; c++)
+        {
+            SaveIOBlockHeader *header = sortedHeaders[c];
+            SaveIOBlockHeader *next   = sortedHeaders[c + 1];
+
+            if (header->writeCount > next->writeCount || (header->writeCount == next->writeCount && header > next))
+            {
+                sortedHeaders[c]     = next;
+                sortedHeaders[c + 1] = header;
+            }
+        }
+    }
+}
+
+// Tells which of the copies in the card a header is of.
+RUSH_INLINE u16 GetSaveBlockCopy(SaveIOBlockHeader *blockHeaders, SaveIOBlockHeader *header)
+{
+    u16 copy = 0;
+    for (; copy < SAVEGAME_CARD_COPIES; copy++)
+    {
+        if (&blockHeaders[copy] == header)
+            break;
+    }
+
+    return copy;
+}
+
+// Loads a block from the newest of its copies that has good data. The state is of the copies from that one to the
+// oldest: SAVE_BLOCK_STATE_DAMAGED if some of them, or of the newer ones, isn't whole.
+RUSH_INLINE SaveBlockState LoadSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, void *data, size_t size)
+{
+    SaveIOBlockHeader blockHeaders[SAVEGAME_CARD_COPIES];
+    SaveIOBlockHeader *sortedHeaders[SAVEGAME_CARD_COPIES];
+    SaveIOBlock *block   = NULL;
+    SaveBlockState state = SAVE_BLOCK_STATE_OK;
+
+    if (!CheckBlockValid(cardOffset, blockHeaders))
+    {
+        state = SAVE_BLOCK_STATE_CANT_READ;
+    }
+    else
+    {
+        SortSaveBlocks(blockHeaders, sortedHeaders);
+
+        size_t cardSize = SAVEGAME_BLOCK_CARD_SIZE(size);
+        block           = HeapAllocHead(HEAP_USER, cardSize);
+
+        u32 validSections;
+        u16 i = 0;
+        for (; i < SAVEGAME_CARD_COPIES; i++)
+        {
+            u16 copy                 = GetSaveBlockCopy(blockHeaders, sortedHeaders[SAVEGAME_CARD_COPIES - 1 - i]);
+            SaveBlockState copyState = ReadSaveBlock(crcTable, SAVEGAME_COPY_CARD_OFFSET(cardOffset, copy), block, cardSize, &validSections);
+
+            if (copyState == SAVE_BLOCK_STATE_OK || copyState == SAVE_BLOCK_STATE_DAMAGED)
+            {
+                u16 section = 0;
+                for (; section < SAVEGAME_BLOCK_COPIES; section++)
+                {
+                    if (((1 << section) & validSections) != 0)
+                        break;
+                }
+
+                MI_CpuCopy16(&block->data[section * size], data, size);
+
+                if (copyState == SAVE_BLOCK_STATE_DAMAGED)
+                    state = SAVE_BLOCK_STATE_DAMAGED;
+
+                break;
+            }
+
+            if (copyState == SAVE_BLOCK_STATE_LOST)
+                state = SAVE_BLOCK_STATE_DAMAGED;
+        }
+
+        if (i == SAVEGAME_CARD_COPIES)
+        {
+            state = SAVE_BLOCK_STATE_LOST;
+        }
+        else
+        {
+            for (; i < SAVEGAME_CARD_COPIES; i++)
+            {
+                u16 copy                 = GetSaveBlockCopy(blockHeaders, sortedHeaders[SAVEGAME_CARD_COPIES - 1 - i]);
+                SaveBlockState copyState = ReadSaveBlock(crcTable, SAVEGAME_COPY_CARD_OFFSET(cardOffset, copy), block, cardSize, &validSections);
+
+                if (copyState == SAVE_BLOCK_STATE_DAMAGED || copyState == SAVE_BLOCK_STATE_LOST)
+                    state = SAVE_BLOCK_STATE_DAMAGED;
+            }
+        }
+    }
+
+    if (block != NULL)
+        HeapFree(HEAP_USER, block);
+
+    return state;
+}
+
+// Writes the four copies of a block as if it were new. Returns FALSE if one couldn't be written.
+RUSH_INLINE BOOL WriteNewSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, const void *data, size_t size)
+{
+    BOOL success       = TRUE;
+    SaveIOBlock *block = CreateSaveBlock(crcTable, 0, data, size);
+
+    for (u32 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        if (!WriteToCardBackup(SAVEGAME_COPY_CARD_OFFSET(cardOffset, (u16)c), block, SAVEGAME_BLOCK_CARD_SIZE(size)))
+            success = FALSE;
+    }
+
+    HeapFree(HEAP_USER, block);
+
+    return success;
+}
+
+// Saves a block over the oldest of its copies that is good, or over all of them if none is.
+RUSH_INLINE SaveErrorTypes WriteSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, const void *data, size_t size)
+{
+    SaveIOBlockHeader blockHeaders[SAVEGAME_CARD_COPIES];
+    SaveIOBlockHeader *sortedHeaders[SAVEGAME_CARD_COPIES];
+    SaveBlockState states[SAVEGAME_CARD_COPIES];
+    size_t cardSize = SAVEGAME_BLOCK_CARD_SIZE(size);
+
+    if (!CheckBlockValid(cardOffset, blockHeaders))
+        return SAVE_ERROR_CANT_LOAD;
+
+    SortSaveBlocks(blockHeaders, sortedHeaders);
+
+    for (u16 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        u32 validSections;
+        SaveIOBlock *block = HeapAllocHead(HEAP_USER, cardSize);
+        states[c]          = ReadSaveBlock(crcTable, SAVEGAME_COPY_CARD_OFFSET(cardOffset, c), block, cardSize, &validSections);
+        HeapFree(HEAP_USER, block);
+    }
+
+    for (u16 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        if (states[c] == SAVE_BLOCK_STATE_CANT_READ)
+            return SAVE_ERROR_CANT_LOAD;
+    }
+
+    // An error of the original's: the states are in the order of the card and the headers from the oldest to the
+    // newest, so the state that is looked at isn't always the one of the header the count is taken from.
+    u32 writeCount;
+    u16 newest = 0;
+    for (; newest < SAVEGAME_CARD_COPIES; newest++)
+    {
+        SaveBlockState state = states[SAVEGAME_CARD_COPIES - 1 - newest];
+        if (state == SAVE_BLOCK_STATE_OK || state == SAVE_BLOCK_STATE_DAMAGED)
+        {
+            writeCount = sortedHeaders[SAVEGAME_CARD_COPIES - 1 - newest]->writeCount;
+            break;
+        }
+    }
+
+    if (newest == SAVEGAME_CARD_COPIES)
+        return WriteNewSaveBlock(crcTable, cardOffset, data, size) ? SAVE_ERROR_NONE : SAVE_ERROR_INVALID_FORMAT;
+
+    BOOL success       = FALSE;
+    SaveIOBlock *block = CreateSaveBlock(crcTable, writeCount + 1, data, size);
+
+    for (u16 i = 0; i < SAVEGAME_CARD_COPIES; i++)
+    {
+        u16 copy = GetSaveBlockCopy(blockHeaders, sortedHeaders[i]);
+
+        if (states[copy] == SAVE_BLOCK_STATE_OK || states[copy] == SAVE_BLOCK_STATE_DAMAGED)
+        {
+            if (WriteToCardBackup(SAVEGAME_COPY_CARD_OFFSET(cardOffset, copy), block, cardSize))
+            {
+                success = TRUE;
+                break;
+            }
+        }
+    }
+
+    HeapFree(HEAP_USER, block);
+
+    return success ? SAVE_ERROR_NONE : SAVE_ERROR_INVALID_FORMAT;
+}
+
+// In each copy of a block that has only one of its two sections good, writes it over the other one.
+// Returns FALSE if the card can't be read.
+RUSH_INLINE BOOL RepairSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, size_t size)
+{
+    for (u16 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        u32 validSections;
+        size_t cardSize      = SAVEGAME_BLOCK_CARD_SIZE(size);
+        SaveIOBlock *block   = HeapAllocHead(HEAP_USER, cardSize);
+        SaveBlockState state = ReadSaveBlock(crcTable, SAVEGAME_COPY_CARD_OFFSET(cardOffset, c), block, cardSize, &validSections);
+
+        if (state == SAVE_BLOCK_STATE_DAMAGED)
+        {
+            s32 good = 0;
+            for (; good < SAVEGAME_BLOCK_COPIES; good++)
+            {
+                if (((1 << good) & validSections) != 0)
+                    break;
+            }
+
+            for (s32 i = 0; i < SAVEGAME_BLOCK_COPIES; i++)
+            {
+                if (((1 << i) & validSections) == 0)
+                    MI_CpuCopy16(&block->data[good * size], &block->data[size * i], size);
+            }
+
+            // nothing is done if it can't be written
+            WriteToCardBackup(SAVEGAME_COPY_CARD_OFFSET(cardOffset, c), block, cardSize);
+        }
+
+        if (block != NULL)
+            HeapFree(HEAP_USER, block);
+
+        if (state == SAVE_BLOCK_STATE_CANT_READ)
+            return FALSE;
+    }
+
+    return TRUE;
+}
+
+// Writes the copies of a block that were lost.
+RUSH_INLINE SaveErrorTypes RestoreSaveBlock(const MATHCRC32Table *crcTable, size_t cardOffset, const void *data, size_t size)
+{
+    SaveErrorTypes error = SAVE_ERROR_NONE;
+    size_t cardSize      = SAVEGAME_BLOCK_CARD_SIZE(size);
+
+    for (u16 c = 0; c < SAVEGAME_CARD_COPIES; c++)
+    {
+        u32 validSections;
+        SaveIOBlock *block   = HeapAllocHead(HEAP_USER, cardSize);
+        SaveBlockState state = ReadSaveBlock(crcTable, SAVEGAME_COPY_CARD_OFFSET(cardOffset, c), block, cardSize, &validSections);
+        HeapFree(HEAP_USER, block);
+
+        if (state == SAVE_BLOCK_STATE_CANT_READ)
+            return SAVE_ERROR_CANT_LOAD;
+
+        if (state == SAVE_BLOCK_STATE_LOST)
+        {
+            block = CreateSaveBlock(crcTable, 0, data, size);
+
+            // An error of the original's: it is one when the block could be written.
+            if (WriteToCardBackup(SAVEGAME_COPY_CARD_OFFSET(cardOffset, c), block, cardSize))
+                error = SAVE_ERROR_INVALID_FORMAT;
+
+            HeapFree(HEAP_USER, block);
+        }
+    }
+
+    return error;
+}
+#endif
 
 // --------------------
 // FUNCTIONS
@@ -235,168 +628,58 @@ NONMATCH_FUNC SaveErrorTypes SaveGame__SaveData(SaveGame *work, SaveBlockFlags f
 #ifdef NON_MATCHING
     SaveErrorTypes error     = SAVE_ERROR_NONE;
     MATHCRC32Table *crcTable = HeapAllocHead(HEAP_USER, sizeof(MATHCRC32Table));
-
-    void *signature;
-    u16 headerError;
-
     MATH_CRC32InitTable(crcTable);
 
-    flags &= ~(1 << SAVE_BLOCK_UNKNOWN);
+    // the first block isn't one: its flag tells to make the whole save anew
+    flags &= ~SAVE_BLOCK_FLAG_UNKNOWN;
 
-    headerError = 0; // no issue!
-    signature   = HeapAllocHead(HEAP_USER, sizeof(SAVEGAME_FILE_SIGNATURE));
-
-    if (ReadFromCardBackup(0, signature, sizeof(SAVEGAME_FILE_SIGNATURE)))
+    switch (CheckSaveSignature())
     {
-        s32 valid = STD_CompareNString(signature, aSonicRush2, sizeof(SAVEGAME_FILE_SIGNATURE)) == 0;
+        case SAVE_ERROR_INVALID_FORMAT:
+            flags |= SAVE_BLOCK_FLAG_UNKNOWN;
+            break;
 
-        if (valid == 0)
+        case SAVE_ERROR_CANT_LOAD:
+            error = SAVE_ERROR_CANT_LOAD;
+            goto END_FUNC;
+    }
+
+    if ((flags & SAVE_BLOCK_FLAG_UNKNOWN) != 0 && !CanWriteToCard())
+    {
+        error = SAVE_ERROR_CANT_LOAD;
+        goto END_FUNC;
+    }
+
+    for (u32 i = 0; i < ARRAY_COUNT(sSaveWriteCallbackList); i++)
+    {
+        sSaveWriteCallbackList[i](work, flags);
+    }
+
+    if ((flags & SAVE_BLOCK_FLAG_UNKNOWN) != 0)
+    {
+        BOOL success = TRUE;
+        for (s32 b = SAVE_BLOCK_SYSTEM; b < SAVE_BLOCK_COUNT; b++)
         {
-            headerError = 1; // invalid signature
+            if (!WriteNewSaveBlock(crcTable, sSaveGameBlockCardOffsets[b], (u8 *)work + sSaveGameBlockStructOffsets[b], sSaveGameBlockSizes[b]))
+                success = FALSE;
         }
+
+        if (!success)
+            error = SAVE_ERROR_INVALID_FORMAT;
     }
     else
     {
-        headerError = 2; // can't read signature
-    }
-
-    HeapFree(HEAP_USER, signature);
-
-    s32 new_var4 = 0;
-    if (headerError != 0 && headerError != 1 && headerError == 2)
-    {
-        if (headerError != 1)
+        for (s32 b = SAVE_BLOCK_SYSTEM; b < SAVE_BLOCK_COUNT; b++)
         {
-            error = SAVE_ERROR_CANT_LOAD;
-            goto END_FUNC;
-        }
-        else
-        {
-            flags |= 1;
-        }
-    }
+            if ((flags & (1 << b)) == 0)
+                continue;
 
-    {
-        u8 new_var2 = new_var4; // this is needed to trick the compiler into compiling the 'id < 1' loop
-        if ((flags & 1) != 0 && CanWriteToCard() == FALSE)
-        {
-            error = SAVE_ERROR_CANT_LOAD;
-        }
-        else
-        {
-            u32 id;
-            for (id = new_var2; id < 1; id++)
-            {
-                sSaveWriteCallbackList[id](work, flags);
-            }
+            SaveErrorTypes blockError = WriteSaveBlock(crcTable, sSaveGameBlockCardOffsets[b], (u8 *)work + sSaveGameBlockStructOffsets[b], sSaveGameBlockSizes[b]);
+            if (blockError != SAVE_ERROR_NONE)
+                error = blockError;
 
-            if ((flags & 1) != 0)
-            {
-                BOOL success;
-                s32 b;
-                BOOL blockSuccess;
-
-                blockSuccess = TRUE;
-                for (b = 1; b < 9; b++)
-                {
-                    success = TRUE;
-
-                    size_t size   = sSaveGameBlockSizes[b];
-                    size_t offset = sSaveGameBlockStructOffsets[b];
-
-                    size_t blockByteSize;
-                    size_t blockWriteSize;
-                    blockByteSize  = size << 1;
-                    blockWriteSize = blockByteSize + sizeof(SaveIOBlockHeader);
-
-                    SaveIOBlock *block = (SaveIOBlock *)HeapAllocHead(HEAP_USER, blockWriteSize);
-                    MI_CpuClear16(block, blockWriteSize);
-
-                    MATHCRC32Context context;
-                    u32 writeCount;
-                    writeCount = 0;
-                    context    = -1;
-                    MATH_CRC32Update(crcTable, &context, &writeCount, sizeof(writeCount));
-                    MATH_CRC32Update(crcTable, &context, (u8 *)work + offset, size);
-
-                    block->header.checksum   = ~context;
-                    block->header.writeCount = 0;
-                    u8 *save_ptr             = (u8 *)work;
-                    s32 i;
-                    for (i = 0; i < 2; i++)
-                    {
-                        MI_CpuCopy16(save_ptr + offset, &block->data[size * i], size);
-                    }
-
-                    for (u32 s = 0; s < 4; s++)
-                    {
-                        if (!WriteToCardBackup(sSaveGameBlockCardOffsets[b] + (0x3700 * (u16)s + 0x80), block, sizeof(SaveIOBlockHeader) + 2 * size))
-                            success = FALSE;
-                    }
-
-                    HeapFree(HEAP_USER, block);
-                    if (!success)
-                        blockSuccess = FALSE;
-                }
-
-                if (!blockSuccess)
-                    error = SAVE_ERROR_INVALID_FORMAT;
-            }
-            else
-            {
-                BOOL success;
-                s32 b;
-                BOOL blockSuccess;
-
-                error = SAVE_ERROR_NONE;
-                for (b = 1; b < 9; b++)
-                {
-                    if ((flags & (1 << b)) != 0)
-                    {
-                        success = TRUE;
-
-                        size_t size   = sSaveGameBlockSizes[b];
-                        size_t offset = sSaveGameBlockStructOffsets[b];
-
-                        size_t blockByteSize;
-                        size_t blockWriteSize;
-                        blockByteSize  = size << 1;
-                        blockWriteSize = blockByteSize + sizeof(SaveIOBlockHeader);
-
-                        SaveIOBlock *block = (SaveIOBlock *)HeapAllocHead(HEAP_USER, blockWriteSize);
-                        MI_CpuClear16(block, blockWriteSize);
-
-                        MATHCRC32Context context;
-                        u32 writeCount;
-                        writeCount = 0;
-                        context    = -1;
-                        MATH_CRC32Update(crcTable, &context, &writeCount, sizeof(writeCount));
-                        MATH_CRC32Update(crcTable, &context, (u8 *)work + offset, size);
-
-                        block->header.checksum   = ~context;
-                        block->header.writeCount = 0;
-                        u8 *save_ptr             = (u8 *)work;
-                        s32 i;
-                        for (i = 0; i < 2; i++)
-                        {
-                            MI_CpuCopy16(save_ptr + offset, &block->data[size * i], size);
-                        }
-
-                        for (u32 s = 0; s < 4; s++)
-                        {
-                            if (!WriteToCardBackup(sSaveGameBlockCardOffsets[b] + (0x3700 * (u16)s + 0x80), block, sizeof(SaveIOBlockHeader) + 2 * size))
-                                success = FALSE;
-                        }
-
-                        HeapFree(HEAP_USER, block);
-                        if (!success)
-                            blockSuccess = FALSE;
-                    }
-                }
-
-                if (!blockSuccess)
-                    error = SAVE_ERROR_INVALID_FORMAT;
-            }
+            if (blockError == SAVE_ERROR_CANT_LOAD)
+                break;
         }
     }
 
@@ -1196,7 +1479,7 @@ SaveErrorTypes SaveGame__SaveData2(SaveGame *work)
 
                 for (u32 s = 0; s < 4; s++)
                 {
-                    if (!WriteToCardBackup(sSaveGameBlockCardOffsets[b] + (0x3700 * (u16)s + SAVEGAME_PAGE_SIZE), block, sizeof(SaveIOBlockHeader) + 2 * size))
+                    if (!WriteToCardBackup(sSaveGameBlockCardOffsets[b] + (SAVEGAME_FILE_PADDED_CARD_SIZE * (u16)s + SAVEGAME_PAGE_SIZE), block, sizeof(SaveIOBlockHeader) + 2 * size))
                         success = FALSE;
                 }
 
@@ -1220,253 +1503,55 @@ NONMATCH_FUNC SaveErrorTypes SaveGame__LoadData(SaveGame *work, u32 *corruptFlag
 {
     // https://decomp.me/scratch/0XtIL -> 59.33%
 #ifdef NON_MATCHING
-    SaveErrorTypes error = SAVE_ERROR_NONE;
-    *corruptFlags        = 0;
-    *otherFlags          = 0;
+    *corruptFlags = 0;
+    *otherFlags   = 0;
 
-    MATHCRC32Table *crc32_t = HeapAllocHead(HEAP_USER, sizeof(MATHCRC32Table));
-
-    void *signature;
-
-    MATH_CRC32InitTable(crc32_t);
+    MATHCRC32Table *crcTable = HeapAllocHead(HEAP_USER, sizeof(MATHCRC32Table));
+    MATH_CRC32InitTable(crcTable);
 
     SaveGame *saveGame = HeapAllocHead(HEAP_USER, sizeof(SaveGame));
-    MI_CpuClear16(saveGame, sizeof(*saveGame));
+    ClearSaveBlocks(saveGame, SAVE_BLOCK_FLAG_ALL);
 
-    u32 id;
-    for (id = 0; id < 3; id++)
-    {
-        sSaveClearCallbackList[id](work, SAVE_BLOCK_FLAG_ALL);
-    }
-
-    error     = SAVE_ERROR_NONE; // no issue!
-    signature = HeapAllocHead(HEAP_USER, sizeof(SAVEGAME_FILE_SIGNATURE));
-
-    if (ReadFromCardBackup(0, signature, sizeof(SAVEGAME_FILE_SIGNATURE)))
-    {
-        s32 valid = STD_CompareNString(signature, aSonicRush2, sizeof(SAVEGAME_FILE_SIGNATURE)) == 0;
-
-        if (valid == 0)
-        {
-            error = SAVE_ERROR_INVALID_FORMAT; // invalid signature
-        }
-    }
-    else
-    {
-        error = SAVE_ERROR_CANT_LOAD; // can't read signature
-    }
-
-    HeapFree(HEAP_USER, signature);
-
+    SaveErrorTypes error = CheckSaveSignature();
     if (error == SAVE_ERROR_NONE)
     {
-        for (s32 b = 1; b < 9; b++)
+        for (s32 b = SAVE_BLOCK_SYSTEM; b < SAVE_BLOCK_COUNT; b++)
         {
-            SaveIOBlockHeader blockHeaders[4];
-            SaveIOBlockHeader *blockHeaderPtrs[4];
-            s32 saveError = 0;
+            SaveBlockState state = LoadSaveBlock(crcTable, sSaveGameBlockCardOffsets[b], (u8 *)saveGame + sSaveGameBlockStructOffsets[b], sSaveGameBlockSizes[b]);
 
-            size_t blockSize             = sSaveGameBlockSizes[b];
-            SaveIOBlock *blockReadBuffer = NULL;
-            void *blockBuffer            = HeapAllocHead(HEAP_USER, blockSize);
-            u32 blockError               = 0;
-
-            u32 cardOffset = sSaveGameBlockCardOffsets[b];
-
-            if (!CheckBlockValid(cardOffset, blockHeaders))
+            if (state == SAVE_BLOCK_STATE_CANT_READ)
             {
-                blockError = 2;
-            }
-            else
-            {
-                for (u16 c = 0; c < 4; c++)
-                {
-                    blockHeaderPtrs[c] = &blockHeaders[c];
-                }
-
-                for (u16 i = 0; (s32)i < 3; i++)
-                {
-                    for (u16 c = 0; (s32)c < 3; c++)
-                    {
-                        SaveIOBlockHeader *header = blockHeaderPtrs[c];
-                        u32 v14                   = header->writeCount;
-                        u32 v15                   = header->checksum;
-                        u32 v16                   = *(u32 *)(v14 + 4);
-                        u32 v17                   = *(u32 *)(v15 + 4);
-
-                        BOOL flag = FALSE;
-                        if (v17 > v16)
-                        {
-                            flag = TRUE;
-                        }
-                        else
-                        {
-                            if (v17 == v16 && v15 > v14)
-                                flag = TRUE;
-                        }
-
-                        if (flag)
-                        {
-                            header->checksum   = v14;
-                            header->writeCount = v15;
-                        }
-                    }
-                }
-
-                size_t blockReadSize   = 2 * blockSize + 8;
-                blockReadBuffer        = HeapAllocHead(HEAP_USER, blockReadSize);
-                size_t blockDataSize16 = 2 * blockSize;
-
-                u16 id = 0;
-                for (; id < 4; id++)
-                {
-                    u16 cardPage = 0;
-                    for (; cardPage < 4; cardPage++)
-                    {
-                        if (&blockHeaders[cardPage] == blockHeaderPtrs[id])
-                            break;
-                    }
-
-                    s32 validSections = 0;
-                    u32 sectionError;
-                    if (!ReadFromCardBackup(cardOffset + 0x3700 * cardPage + 0x80, blockReadBuffer, blockReadSize))
-                    {
-                        sectionError = 2;
-                    }
-                    else
-                    {
-                        size_t blockDataSize = FX_DivS32(blockDataSize16, 2);
-                        for (u32 s = 0; s < 2; s++)
-                        {
-                            if (CheckSaveCRC(crc32_t, blockReadBuffer, blockDataSize, s))
-                                validSections |= 1 << s;
-                        }
-
-                        if (validSections == 0)
-                        {
-                            sectionError = 4;
-                        }
-                        else if (validSections != (1 | 2))
-                        {
-                            sectionError = 3;
-                        }
-                        else
-                        {
-                            sectionError = 0;
-                        }
-                    }
-
-                    if (sectionError == 0 || sectionError == 3)
-                    {
-                        u16 s = 0;
-                        for (; s < 2 && ((1 << s) & validSections) == 0; s++)
-                        {
-                            // loopin
-                        }
-
-                        MI_CpuCopy16(&blockReadBuffer->data[s * blockSize], blockBuffer, blockSize);
-
-                        if (sectionError == 3)
-                            blockError = 3;
-
-                        break;
-                    }
-
-                    if (sectionError == 4)
-                        blockError = 3;
-                }
-
-                if (id == 4)
-                {
-                    blockError = 4;
-                }
-                else
-                {
-                    while (id < 4)
-                    {
-                        u16 cardPage = 0;
-                        for (; cardPage < 4; cardPage++)
-                        {
-                            if (&blockHeaders[cardPage] == blockHeaderPtrs[id])
-                                break;
-                        }
-
-                        u32 sectionError;
-                        if (!ReadFromCardBackup(cardOffset + 0x3700 * cardPage + 0x80, blockReadBuffer, blockReadSize))
-                        {
-                            sectionError = 2;
-                        }
-                        else
-                        {
-                            u32 validSections    = 0;
-                            size_t blockDataSize = FX_DivS32(blockDataSize16, 2);
-                            for (s32 s = 0; s < 2; s++)
-                            {
-                                if (CheckSaveCRC(crc32_t, blockReadBuffer, blockDataSize, s))
-                                    validSections |= 1 << s;
-                            }
-
-                            if (validSections)
-                            {
-                                if (validSections == (1 | 2))
-                                    sectionError = 0;
-                                else
-                                    sectionError = 3;
-                            }
-                            else
-                            {
-                                sectionError = 4;
-                            }
-                        }
-
-                        if (sectionError == 3 || sectionError == 4)
-                            blockError = 3;
-
-                        id++;
-                    }
-                }
+                error = SAVE_ERROR_CANT_LOAD;
+                break;
             }
 
-            if (blockBuffer != NULL)
-                HeapFree(HEAP_USER, blockBuffer);
-
-            switch (blockError)
-            {
-                case 2:
-                    error = SAVE_ERROR_CANT_LOAD;
-                    goto LABEL_91;
-
-                case 3:
-                    *otherFlags |= 1 << b;
-                    break;
-
-                case 4:
-                    *corruptFlags |= 1 << b;
-                    break;
-            }
+            if (state == SAVE_BLOCK_STATE_DAMAGED)
+                *otherFlags |= 1 << b;
+            else if (state == SAVE_BLOCK_STATE_LOST)
+                *corruptFlags |= 1 << b;
         }
     }
 
-LABEL_91:
     if (error == SAVE_ERROR_INVALID_FORMAT || error == SAVE_ERROR_CANT_LOAD)
     {
         *corruptFlags = 0;
         *otherFlags   = 0;
-
-        MI_CpuClear16(saveGame, sizeof(*saveGame));
-        for (id = 0; id < 3; id++)
-        {
-            sSaveClearCallbackList[id](work, SAVE_BLOCK_FLAG_ALL);
-        }
+        ClearSaveBlocks(saveGame, SAVE_BLOCK_FLAG_ALL);
     }
 
-    for (id = 0; id < 1; id++)
+    for (s32 b = SAVE_BLOCK_SYSTEM; b < SAVE_BLOCK_COUNT; b++)
     {
-        sSaveReadCallbackList[id](work);
+        if (((1 << b) & *corruptFlags) == 0)
+            MI_CpuCopy16((u8 *)saveGame + sSaveGameBlockStructOffsets[b], (u8 *)work + sSaveGameBlockStructOffsets[b], sSaveGameBlockSizes[b]);
     }
 
-    if (crc32_t != NULL)
-        HeapFree(HEAP_USER, crc32_t);
+    for (u32 i = 0; i < ARRAY_COUNT(sSaveReadCallbackList); i++)
+    {
+        sSaveReadCallbackList[i](work);
+    }
+
+    if (crcTable != NULL)
+        HeapFree(HEAP_USER, crcTable);
 
     if (saveGame != NULL)
         HeapFree(HEAP_USER, saveGame);
@@ -2071,395 +2156,71 @@ _0205E47C:
 #endif
 }
 
+// The original's assembly is in asm/game/save/saveGame_LoadData2.s: mwcc can't build it as the inline assembly of a function.
 // https://decomp.me/scratch/3UIwx -> 80.24%
-#if 0
+#ifdef NON_MATCHING
+// Repairs the blocks asked for in the card. A block with no good copy is made anew, empty.
 SaveErrorTypes SaveGame__LoadData2(u32 flags)
 {
     SaveErrorTypes error     = SAVE_ERROR_NONE;
-    MATHCRC32Table *crc32_t = HeapAllocHead(HEAP_USER, sizeof(MATHCRC32Table));
-    MATH_CRC32InitTable(crc32_t);
-    
-    for (s32 b = 1; b < 9; b++)
+    MATHCRC32Table *crcTable = HeapAllocHead(HEAP_USER, sizeof(MATHCRC32Table));
+    MATH_CRC32InitTable(crcTable);
+
+    for (s32 b = SAVE_BLOCK_SYSTEM; b < SAVE_BLOCK_COUNT; b++)
     {
-        if ((blockFlags & (1 << b)) != 0)
+        if ((flags & (1 << b)) == 0)
+            continue;
+
+        size_t size       = sSaveGameBlockSizes[b];
+        size_t cardOffset = sSaveGameBlockCardOffsets[b];
+
+        if (!RepairSaveBlock(crcTable, cardOffset, size))
         {
-            for (u16 p = 0; p < 4; p++)
-            {
-                s32 saveError = 0;
-                size_t blockSize = sSaveGameBlockSizes[b];
-                size_t readSize = 2 * blockSize + 8;
-                SaveIOBlock *blockBuffer = HeapAllocHead(HEAP_USER, readSize);
-                if (!ReadFromCardBackup(sSaveGameBlockCardOffsets[b] + 0x3700 * p + SAVEGAME_PAGE_SIZE, blockBuffer, readSize))
-                {
-                    saveError = 2;
-                }
-                else
-                {
-                    u32 length = FX_DivS32(2 * blockSize, 2);
-                    
-                    s32 validSections = 0;
-                    for (u32 i = 0; i < 2; i++)
-                    {
-                        u32 checksum = blockBuffer->header.checksum;
-                        MATHCRC32Context context;
-                        GetSaveCRC(&context, crc32_t, blockBuffer, length, i);
-                        
-                        if (checksum == MATH_CRC32GetHash(&context))
-                            validSections |= 1 << i;
-                    }
-                    
-                    if (validSections != 3)
-                    {
-                        if (validSections == 0)
-                        {
-                            saveError = 4;
-                        }
-                        else
-                        {
-                            s32 id = 0;
-                            while (id < 2)
-                            {
-                                if (((1 << id) & validSections) != 0)
-                                    break;
-                                
-                                id++;
-                            }
-
-                            void *src = &blockBuffer->data[id * blockSize];
-                            for (s32 s = 0; s < 2; s++)
-                            {
-                                if (((1 << s) & validSections) == 0)
-                                    MI_CpuCopy16(src, &blockBuffer->data[blockSize * s], blockSize);
-                            }
-                            
-                            if (!WriteToCardBackup(sSaveGameBlockCardOffsets[b] + 0x3700 * p + SAVEGAME_PAGE_SIZE, blockBuffer, readSize))
-                                saveError = 4;
-                        }
-                    }
-                }
-                
-                if (blockBuffer != NULL)
-                    HeapFree(HEAP_USER, blockBuffer);
-                
-                if (saveError != 0 && saveError == 2)
-                {
-                    error = SAVE_ERROR_CANT_LOAD;
-                    goto FUNC_END;
-                }
-            }
-            
-            SaveIOBlockHeader blockHeaders[4];
-            SaveIOBlockHeader *blockHeaderPtrs[4];
-            s32 saveError = 0;
-            
-            size_t blockSize = sSaveGameBlockSizes[b];
-            SaveIOBlock *blockReadBuffer  = NULL;
-            void *blockBuffer  = HeapAllocHead(HEAP_USER, blockSize);
-            u32 blockError = 0;
-            
-            u32 cardOffset = sSaveGameBlockCardOffsets[b];
-                
-            if (!CheckBlockValid(cardOffset, blockHeaders))
-            {
-                blockError = 2;
-            }
-            else
-            {
-                for (u16 c = 0; c < 4; c++)
-                {
-                    blockHeaderPtrs[c] = &blockHeaders[c];
-                }
-                
-                for (u16 i = 0; (s32)i < 3; i++)
-                {
-                    for (u16 c = 0; (s32)c < 3; c++)
-                    {                        
-                        SaveIOBlockHeader *header = blockHeaderPtrs[c];
-                        u32 v14 = header->writeCount;
-                        u32 v15 = header->checksum;
-                        u32 v16 = *(u32 *)(v14 + 4);
-                        u32 v17 = *(u32 *)(v15 + 4);
-                        
-                        BOOL flag = FALSE;
-                        if (v17 > v16)
-                        {
-                            flag = TRUE;
-                        }
-                        else
-                        {
-                            if (v17 == v16 && v15 > v14)
-                                flag = TRUE;
-                        }
-                        
-                        if (flag)
-                        {
-                            header->checksum   = v14;
-                            header->writeCount = v15;
-                        }
-                    }
-                }
-                
-                size_t blockReadSize = 2 * blockSize + 8;
-                blockReadBuffer = HeapAllocHead(HEAP_USER, blockReadSize);
-                
-                u16 id = 0;
-                for (; id < 4; id++)
-                {
-                    u16 cardPage = 0;
-                    for (; cardPage < 4; cardPage++)
-                    {
-                        if (&blockHeaders[cardPage] == blockHeaderPtrs[id])
-                            break;
-                    }
-
-                    s32 validSections = 0;
-                    u32 sectionError;
-                    if (!ReadFromCardBackup(cardOffset + 0x3700 * cardPage + SAVEGAME_PAGE_SIZE, blockReadBuffer, blockReadSize))
-                    {
-                        sectionError = 2;
-                    }
-                    else
-                    {
-                        size_t blockDataSize = FX_DivS32(2 * blockSize, 2);
-                        for (u32 s = 0; s < 2; s++)
-                        {
-                            u32 checksum = blockReadBuffer->header.checksum;
-                            MATHCRC32Context context;
-                            GetSaveCRC(&context, crc32_t, blockReadBuffer, blockDataSize, s);
-                            
-                            if (checksum == MATH_CRC32GetHash(&context))
-                                validSections |= 1 << s;
-                        }
-                        
-                        if (validSections == 0)
-                        {
-                            sectionError = 4;
-                        }
-                        else if (validSections != (1 | 2))
-                        {
-                            sectionError = 3;
-                        }
-                        else
-                        {
-                            sectionError = 0;
-                        }
-                    }
-                            
-                    if (sectionError == 0 || sectionError == 3)
-                    {
-                        u16 s = 0;
-                        for (; s < 2; s++)
-                        {
-                            if (((1 << s) & validSections) != 0)
-                                break;
-                        }
-                        
-                        MI_CpuCopy16(&blockReadBuffer->data[s * blockSize], blockBuffer, blockSize);
-                        
-                        if (sectionError == 3)
-                            blockError = 3;
-                        
-                        break;
-                    }
-                    
-                    if (sectionError == 4)
-                        blockError = 3;
-                }
-                
-                if (id == 4)
-                {
-                    blockError = 4;
-                }
-                else
-                {
-                    while (id < 4)
-                    {
-                        u16 cardPage = 0;
-                        for (; cardPage < 4; cardPage++)
-                        {
-                            if (&blockHeaders[cardPage] == blockHeaderPtrs[id])
-                                break;
-                        }
-
-                        u32 sectionError;
-                        if (!ReadFromCardBackup(cardOffset + 0x3700 * cardPage + SAVEGAME_PAGE_SIZE, blockReadBuffer, blockReadSize))
-                        {
-                            sectionError = 2;
-                        }
-                        else
-                        {
-                            u32 validSections = 0;
-                            size_t blockDataSize = FX_DivS32(2 * blockSize, 2);
-                            for (s32 s = 0; s < 2; s++)
-                            {
-                                u32 checksum = blockReadBuffer->header.checksum;
-                                MATHCRC32Context context;
-                                GetSaveCRC(&context, crc32_t, blockReadBuffer, blockDataSize, s);
-                                
-                                if (checksum == MATH_CRC32GetHash(&context))
-                                    validSections |= 1 << s;
-                            }
-                            
-                            if (validSections)
-                            {
-                                if (validSections == (1 | 2))
-                                    sectionError = 0;
-                                else
-                                    sectionError = 3;
-                            }
-                            else
-                            {
-                                sectionError = 4;
-                            }
-                        }
-                        
-                        if (sectionError == 3 || sectionError == 4)
-                            blockError = 3;
-                        
-                        id++;
-                    }
-                }
-            }
-            
-            if (blockReadBuffer != NULL)
-                HeapFree(HEAP_USER, blockReadBuffer);
-            
-            if (blockError == 2)
-            {
-                saveError = 2;
-            }
-            else
-            {
-                if (blockError == 4)
-                {
-                    SaveGame *saveGameClearBuffer;
-#ifdef RUSH_BUG_FIX
-                    saveGameClearBuffer = HeapAllocHead(HEAP_USER, sizeof(*saveGameClearBuffer));
-#else
-                    // This allocation is incorrectly sized: it should be sizeof(*saveGameClearBuffer)
-                    // However it was likely written as sizeof(saveGameClearBuffer) by mistake
-                    saveGameClearBuffer = HeapAllocHead(HEAP_USER, sizeof(saveGameClearBuffer));
-#endif
-                    
-                    u32 blockClearFlags = 1 << b;
-                    if (((1 << b) & SAVE_BLOCK_FLAG_ALL) == SAVE_BLOCK_FLAG_ALL)
-                    {
-                        MI_CpuClear16(saveGameClearBuffer, sizeof(SaveGame));
-                    }
-                    else
-                    {
-                        for (s32 bc = 0; bc < 9; bc++)
-                        {
-                            if (((1 << bc) & blockClearFlags) != 0)
-                            {
-                                MI_CpuClear16(&((u8*)saveGameClearBuffer)[sSaveGameBlockStructOffsets[bc]], sSaveGameBlockSizes[bc]);
-                            }
-                        }
-                    }
-                    
-                    for (s32 i = 0; i < 3; i++)
-                    {
-                        sSaveClearCallbackList[i](saveGameClearBuffer, blockClearFlags);
-                    }
-                    
-                    MI_CpuCopy16(&((u8*)saveGameClearBuffer)[sSaveGameBlockStructOffsets[b]], blockBuffer, blockSize);
-                    
-                    HeapFree(HEAP_USER, saveGameClearBuffer);
-                }
-                
-                size_t blockReadSize = 2 * blockSize + 8;
-                for (u16 p = 0; p < 4; p++)
-                {
-                    u32 blockCardOffset = sSaveGameBlockCardOffsets[b];
-                    
-                    blockReadBuffer  = HeapAllocHead(HEAP_USER, blockReadSize);
-                    
-                    size_t cardOffset = 0x3700 * p + SAVEGAME_PAGE_SIZE;
-                    u32 sectionError;
-                    if (!ReadFromCardBackup(blockCardOffset + cardOffset, blockReadBuffer, blockReadSize))
-                    {
-                        sectionError = 2;
-                    }
-                    else
-                    {
-                        u32 blockLength = FX_DivS32(2 * blockSize, 2);
-                        u32 validSections = 0;
-                        for (u32 s = 0; s < 2; s++)
-                        {
-                            u32 checksum = blockReadBuffer->header.checksum;
-                            MATHCRC32Context context;
-                            GetSaveCRC(&context, crc32_t, blockReadBuffer, blockLength, s);
-                            
-                            if (checksum == MATH_CRC32GetHash(&context))
-                                validSections |= 1 << s;
-                        }
-                        
-                        if (validSections == 0)
-                        {
-                            sectionError = 4;
-                        }
-                        else if (validSections != (1 | 2))
-                        {
-                            sectionError = 3;
-                        }
-                        else
-                        {
-                            sectionError = 0;
-                        }
-                    }
-                    
-                    HeapFree(HEAP_USER, blockReadBuffer);
-                    
-                    if (sectionError == 2)
-                    {
-                        saveError = 2;
-                        break;
-                    }
-                    
-                    if (sectionError == 4)
-                    {
-                        SaveIOBlock *blockWriteBuffer = HeapAllocHead(HEAP_USER, blockReadSize);
-                        MI_CpuClear16(blockWriteBuffer, blockReadSize);
-                        
-                        u32 writeCount = 0;
-                        MATHCRC32Context context;
-                        MATH_CRC32Init(&context);
-                        MATH_CRC32Update(crc32_t, &context, &writeCount, sizeof(writeCount));
-                        MATH_CRC32Update(crc32_t, &context, blockBuffer, blockSize);
-                        
-                        blockWriteBuffer->header.checksum  = MATH_CRC32GetHash(&context);
-                        blockWriteBuffer->header.writeCount = 0;
-                        for (s32 s = 0; s < 2; s++)
-                        {
-                            MI_CpuCopy16(blockBuffer, &blockWriteBuffer->data[blockSize * s], blockSize);
-                        }
-                        
-                        if (WriteToCardBackup(sSaveGameBlockCardOffsets[b] + cardOffset, blockWriteBuffer, blockReadSize))
-                            saveError = 4;
-                        
-                        HeapFree(HEAP_USER, blockWriteBuffer);
-                    }
-                }
-            }
-                        
-            if (blockBuffer != NULL)
-                HeapFree(HEAP_USER, blockBuffer);
-                        
-            if (saveError == 2)
-            {
-                error = SAVE_ERROR_CANT_LOAD;
-                break;
-            }
-            
-            if (saveError == 4)
-                error = SAVE_ERROR_INVALID_FORMAT;
+            error = SAVE_ERROR_CANT_LOAD;
+            break;
         }
-    }
-FUNC_END:
 
-    if (crc32_t != NULL)
-        HeapFree(HEAP_USER, crc32_t);
-                
+        SaveErrorTypes blockError;
+        void *data           = HeapAllocHead(HEAP_USER, size);
+        SaveBlockState state = LoadSaveBlock(crcTable, cardOffset, data, size);
+
+        if (state == SAVE_BLOCK_STATE_CANT_READ)
+        {
+            blockError = SAVE_ERROR_CANT_LOAD;
+        }
+        else
+        {
+            if (state == SAVE_BLOCK_STATE_LOST)
+            {
+                SaveGame *emptySave;
+#ifdef RUSH_BUG_FIX
+                emptySave = HeapAllocHead(HEAP_USER, sizeof(*emptySave));
+#else
+                // This allocation is incorrectly sized: it should be sizeof(*emptySave)
+                // However it was likely written as sizeof(emptySave) by mistake
+                emptySave = HeapAllocHead(HEAP_USER, sizeof(emptySave));
+#endif
+                ClearSaveBlocks(emptySave, 1 << b);
+                MI_CpuCopy16((u8 *)emptySave + sSaveGameBlockStructOffsets[b], data, size);
+                HeapFree(HEAP_USER, emptySave);
+            }
+
+            blockError = RestoreSaveBlock(crcTable, cardOffset, data, size);
+        }
+
+        if (data != NULL)
+            HeapFree(HEAP_USER, data);
+
+        if (blockError != SAVE_ERROR_NONE)
+            error = blockError;
+
+        if (blockError == SAVE_ERROR_CANT_LOAD)
+            break;
+    }
+
+    if (crcTable != NULL)
+        HeapFree(HEAP_USER, crcTable);
+
     return error;
 }
 #endif

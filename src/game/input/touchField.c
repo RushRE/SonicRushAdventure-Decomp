@@ -107,7 +107,7 @@ void TouchField__Process(TouchField *work)
     }
 }
 
-void TouchField__InitAreaShape(TouchArea *area, Vec2Fx16 *pos, TouchAreaBoundsCheckFunc boundsCheckFunc, TouchRectUnknown *rect, TouchAreaCallback callback, void *context)
+void TouchField__InitAreaShape(TouchArea *area, const Vec2Fx16 *pos, TouchAreaBoundsCheckFunc boundsCheckFunc, const TouchRectUnknown *rect, TouchAreaCallback callback, void *context)
 {
     MI_CpuClear8(area, sizeof(*area));
 
@@ -136,7 +136,7 @@ void TouchField__ResetArea(TouchArea *area)
     area->prevResponseFlags = TOUCHAREA_RESPONSE_NONE;
 }
 
-void TouchField__SetHitbox(TouchArea *area, TouchRectUnknown *rect)
+void TouchField__SetHitbox(TouchArea *area, const TouchRectUnknown *rect)
 {
     MI_CpuCopy8(rect, &area->sprite.rect, sizeof(TouchRectUnknown));
 }
@@ -161,7 +161,7 @@ void TouchField__InitAreaSprite(TouchArea *area, void *animator, s32 id, s16 fla
     area->context  = context;
 }
 
-void TouchField__SetAreaHitbox(TouchArea *area, HitboxRect *hitbox)
+void TouchField__SetAreaHitbox(TouchArea *area, const HitboxRect *hitbox)
 {
     MIi_CpuCopy16(hitbox, &area->shape.hitbox, sizeof(area->shape.hitbox));
 }
@@ -264,10 +264,17 @@ void TouchField__Func_206EAC4(TouchArea *area1, TouchArea *area2)
     TouchField__Func_206EAA4(area2);
 }
 
+#ifdef NON_MATCHING
+RUSH_INLINE BOOL IsTouchInRect(s16 x, s16 y, s16 left, s16 top, s16 right, s16 bottom)
+{
+    return x + left <= touchInput.on.x && touchInput.on.x <= x + right && y + top <= touchInput.on.y && touchInput.on.y <= y + bottom;
+}
+#endif
+
 NONMATCH_FUNC BOOL TouchField__PointInRect(TouchArea *area)
 {
 #ifdef NON_MATCHING
-
+    return IsTouchInRect(area->rect.position.x, area->rect.position.y, area->rect.box.left, area->rect.box.top, area->rect.box.right, area->rect.box.bottom);
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -316,7 +323,17 @@ _0206EB5C:
 NONMATCH_FUNC BOOL TouchField__PointInCircle(TouchArea *area)
 {
 #ifdef NON_MATCHING
+    fx32 x = MATH_ABS(FX32_FROM_WHOLE(area->shape.position.x - touchInput.on.x));
+    fx32 y = MATH_ABS(FX32_FROM_WHOLE(area->shape.position.y - touchInput.on.y));
 
+    // The distance, near enough
+    fx32 distance;
+    if (y < x)
+        distance = MultiplyFX(FLOAT_TO_FX32(0.96045), x) + MultiplyFX(FLOAT_TO_FX32(0.3978), y);
+    else
+        distance = MultiplyFX(FLOAT_TO_FX32(0.96045), y) + MultiplyFX(FLOAT_TO_FX32(0.3978), x);
+
+    return distance <= area->shape.radius;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -382,10 +399,56 @@ _0206EC34:
 #endif
 }
 
+// Whether a sprite is touched: in the box its animation has, if the sprite is drawn, and in the bottom screen.
 NONMATCH_FUNC BOOL TouchField__PointInAnimator(TouchArea *area)
 {
 #ifdef NON_MATCHING
+    AnimatorSprite *animator = area->sprite.animator;
 
+    if ((animator->flags & ANIMATOR_FLAG_DISABLE_DRAW) != 0 && (area->sprite.rect.flags & TOUCHRECT_FLAG_ALLOW_HIDDEN) == 0)
+        return FALSE;
+
+    if ((GX_GetDispSelect() == GX_DISP_SELECT_MAIN_SUB && animator->useEngineB != TRUE) || (GX_GetDispSelect() == GX_DISP_SELECT_SUB_MAIN && animator->useEngineB != FALSE))
+    {
+        if ((area->sprite.rect.flags & TOUCHRECT_FLAG_ALLOW_TOP_SCREEN) == 0)
+            return FALSE;
+    }
+
+    if ((area->sprite.rect.flags & TOUCHRECT_FLAG_KEEP_BOX) == 0)
+    {
+        if (AnimatorSprite__GetBlockData(animator, area->sprite.rect.id, &area->sprite.rect.box) != 0 && (area->sprite.rect.flags & TOUCHRECT_FLAG_EMPTY_IF_MISSING) != 0)
+        {
+            area->sprite.rect.box.right  = area->sprite.rect.box.left - 1;
+            area->sprite.rect.box.bottom = area->sprite.rect.box.top - 1;
+        }
+    }
+
+    s16 left, top, right, bottom;
+    animator = area->sprite.animator;
+
+    if ((animator->flags & ANIMATOR_FLAG_FLIP_Y) != 0 && (area->sprite.rect.flags & TOUCHRECT_FLAG_IGNORE_FLIP_Y) == 0)
+    {
+        top    = -area->sprite.rect.box.bottom;
+        bottom = -area->sprite.rect.box.top;
+    }
+    else
+    {
+        top    = area->sprite.rect.box.top;
+        bottom = area->sprite.rect.box.bottom;
+    }
+
+    if ((animator->flags & ANIMATOR_FLAG_FLIP_X) != 0 && (area->sprite.rect.flags & TOUCHRECT_FLAG_IGNORE_FLIP_X) == 0)
+    {
+        left  = -area->sprite.rect.box.right;
+        right = -area->sprite.rect.box.left;
+    }
+    else
+    {
+        left  = area->sprite.rect.box.left;
+        right = area->sprite.rect.box.right;
+    }
+
+    return IsTouchInRect(animator->pos.x, animator->pos.y, left, top, right, bottom);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}

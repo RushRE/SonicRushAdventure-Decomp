@@ -1423,14 +1423,20 @@ NONMATCH_FUNC void DoorPuzzleTouchPrompt_Main_Active(void)
 
     HandleDoorPuzzleTouchPromptAlpha(work, FLOAT_TO_FX32(0.5), 7);
 
-    if (IsTouchInputEnabled() && TOUCH_HAS_PUSH(touchInput.flags) || work->timer-- == 0)
+    if (!IsTouchInputEnabled() || !TOUCH_HAS_PUSH(touchInput.flags))
     {
-        if (work->aniTouchPad.animFrameIndex >= 12)
+        if (work->timer != 0)
         {
-            PlaySysSfx(SND_SYS_SEQARC_ARC_MYSTERY_SEQ_SE_M_DECIDE);
-            work->parent->flags |= DOORPUZZLEKEYS_FLAG_IS_READY;
-            SetCurrentTaskMainEvent(DoorPuzzleTouchPrompt_Main_FadeOut);
+            work->timer--;
+            return;
         }
+    }
+
+    if (work->aniTouchPad.animFrameIndex >= 12)
+    {
+        PlaySysSfx(SND_SYS_SEQARC_ARC_MYSTERY_SEQ_SE_M_DECIDE);
+        work->parent->flags |= DOORPUZZLEKEYS_FLAG_IS_READY;
+        SetCurrentTaskMainEvent(DoorPuzzleTouchPrompt_Main_FadeOut);
     }
 #else
     // clang-format off

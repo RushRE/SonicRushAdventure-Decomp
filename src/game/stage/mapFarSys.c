@@ -5,7 +5,7 @@
 #include <game/graphics/background.h>
 #include <game/graphics/mappingsQueue.h>
 #include <game/text/fontDMAControl.h>
-#include <game/math/unknown2051334.h>
+#include <game/math/interpolate.h>
 
 // --------------------
 // TYPES
@@ -52,7 +52,7 @@ struct MapFarSysUnknown
     u8 bg1VOfs_2[2][HW_LCD_HEIGHT];
     u8 bg1VOfs_sub_2[2][HW_LCD_HEIGHT];
     MapFarSysScroll *scroll1[2][3];
-    u16 field_638[2];
+    u16 scrollID[2];
     MapFarSysUnknownUnknown field_63C;
 };
 
@@ -64,13 +64,49 @@ struct MapFarSysStaticVars
     u32 flags;
 };
 
-struct MapFarSysUnknown200D144
+typedef struct MapFarSysStrip_
 {
-    u16 field_0;
-    u16 field_2;
-    u16 field_4;
-    u16 field_6;
-};
+    u16 count;
+    u16 line;
+    u16 height;
+    u16 speed;
+} MapFarSysStrip;
+
+// --------------------
+// CONSTANTS
+// --------------------
+
+// The backgrounds are of 512 x 512 pixels
+#define BG_POS_MASK 0x1FF
+
+// How many times slower than the stage the backgrounds move
+#define FAR_SCROLL_SPEED    14
+#define FAR_SCROLL_SPEED_Z7 28
+
+// The first zone goes underground at this place of its first act
+#define Z11_UNDERGROUND_X FLOAT_TO_FX32(1536.0)
+
+// The ripples of a water's surface: how far they move a line at the surface and how much more each line down, how far
+// apart they are, and how much of one they go on each frame
+#define WATER_RIPPLE_AMPLITUDE_STEP FLOAT_TO_FX32(0.015625)
+#define WATER_RIPPLE_FRAME_STEP     FLOAT_TO_FX32(2.0)
+
+#define Z3_RIPPLE_AMPLITUDE     FLOAT_TO_FX32(2.0)
+#define Z3_RIPPLE_POS_STEP      FLOAT_TO_FX32(8.0)
+#define Z3_WATER_SCALE          FLOAT_TO_FX32(0.0625)
+#define Z3_WATER_SCALE_STEP     FLOAT_TO_FX32(0.125)
+#define Z3_WATER_MIN_HEIGHT     48
+#define Z3_WATER_BOTTOM_ABOVE   224 // the bottom's top when the camera is as low as it goes, from the view's bottom
+
+#define Z7_RIPPLE_AMPLITUDE        FLOAT_TO_FX32(1.5)
+#define Z7_RIPPLE_POS_STEP         FLOAT_TO_FX32(24.0)
+#define Z7_RIPPLE_POS_ACCELERATION (-FLOAT_TO_FX32(0.046875)) // they are further apart down the water
+#define Z7_RIPPLE_DEPTH_MAX        512                        // where that gets to 0
+#define Z7_SURFACE_HEIGHT          8
+#define Z7_SKY_HEIGHT              480
+#define Z7_BG_HEIGHT               520
+
+#define BAND_COUNT_MAX 9
 
 // --------------------
 // VARIABLES
@@ -78,31 +114,121 @@ struct MapFarSysUnknown200D144
 
 static struct MapFarSysStaticVars MapFarSys__sVars;
 
+#ifdef NON_MATCHING
+// The parts of a background, from its top: how many lines each one is moved, and how many it has. They hide the lines
+// that are left out, or repeat the ones that are drawn again. The last one is as high as it has to be.
+const MapFarSysScroll MapFarSys__scrollZ11[] = {
+    { 0, 128 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 0, 0xFFFF },
+};
+
+const MapFarSysScroll MapFarSys__scrollZ2B[] = {
+    { 208, 128 }, { 232, 144 }, { 320, 192 }, { 0, 0xFFFF },
+};
+
+const MapFarSysScroll MapFarSys__scrollZ2A[] = {
+    { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 224 }, { 144, 192 },
+    { 0, 0xFFFF },
+};
+
+const MapFarSysScroll MapFarSys__scrollZ11Wifi[] = {
+    { 0, 128 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 },
+    { 128, 16 }, { 0, 0xFFFF },
+};
+
+const MapFarSysScroll MapFarSys__scrollZ11Underground[] = {
+    { 144, 8 }, { 144, 8 }, { 144, 8 }, { 144, 8 }, { 144, 8 }, { 144, 8 }, { 144, 220 }, { 332, 176 },
+    { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 },
+    { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 }, { 504, 4 },
+    { 504, 4 }, { 0, 0xFFFF },
+};
+
+const MapFarSysScroll MapFarSys__scrollTutorial[] = {
+    { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 },
+    { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 },
+    { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 },
+    { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 }, { 0, 8 },
+    { 0, 8 }, { 0, 8 }, { 0, 144 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 128, 16 }, { 0, 0xFFFF },
+};
+
+// The strips of a background with water, from its top: how many times each one is repeated, its first line, its height
+// and how much further to the left each repetition is, in pixels
+const MapFarSysStrip MapFarSys__stripsZ3Sky[] = {
+    { 1, 0, 192, 0 },
+    { 1, 192, 80, 0 },
+    { 1, 192, 120, 0 },
+    { 0xFFFF, 312, 4, 0 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ3Water[] = {
+    { 1, 320, 36, 0 },
+    { 0xFFFF, 352, 8, 0 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ3Bottom[] = {
+    { 1, 360, 48, 0 },
+    { 1, 408, 40, 40 },
+    { 0xFFFF, 448, 48, 40 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ7Water[] = {
+    { 1, 336, 8, 0 },
+    { 3, 344, 168, 0 },
+    { 0xFFFF, 344, 168, 0 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ7WaterWifi[] = {
+    { 1, 336, 8, 0 },
+    { 3, 344, 168, 0 },
+    { 0xFFFF, 344, 168, 0 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ7Sky[] = {
+    { 4, 0, 32, 0 },
+    { 1, 32, 160, 0 },
+    { 1, 192, 120, 0 },
+    { 3, 312, 24, 0 },
+    { 0xFFFF, 336, 8, 0 },
+};
+
+const MapFarSysStrip MapFarSys__stripsZ7SkyWifi[] = {
+    { 4, 0, 32, 0 },
+    { 1, 32, 160, 0 },
+    { 1, 192, 120, 0 },
+    { 3, 312, 24, 0 },
+    { 0xFFFF, 336, 8, 0 },
+};
+#else
 NOT_DECOMPILED const MapFarSysScroll _0210E074[];
 NOT_DECOMPILED const MapFarSysScroll _0210E07A[];
 NOT_DECOMPILED const MapFarSysScroll _0210E080[];
 NOT_DECOMPILED const MapFarSysScroll _0210E086[];
 NOT_DECOMPILED const MapFarSysScroll _0210E08C[];
 NOT_DECOMPILED const MapFarSysScroll _0210E092[];
-NOT_DECOMPILED const MapFarSysScroll _0210E094[];
-NOT_DECOMPILED const MapFarSysScroll _0210E0A4[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollZ2B[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ3Water[];
 NOT_DECOMPILED const MapFarSysScroll _0210E0B4[];
 NOT_DECOMPILED const MapFarSysScroll _0210E0B6[];
 NOT_DECOMPILED const MapFarSysScroll _0210E0C6[];
 NOT_DECOMPILED const MapFarSysScroll _0210E0C8[];
-NOT_DECOMPILED const MapFarSysScroll _0210E0D8[];
-NOT_DECOMPILED const MapFarSysScroll _0210E0F0[];
-NOT_DECOMPILED const MapFarSysScroll _0210E108[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ3Bottom[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ7Water[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ7WaterWifi[];
 NOT_DECOMPILED void *_0210E120;
 NOT_DECOMPILED const MapFarSysScroll _0210E130[];
-NOT_DECOMPILED const MapFarSysScroll _0210E140[];
-NOT_DECOMPILED const MapFarSysScroll _0210E160[];
-NOT_DECOMPILED const MapFarSysScroll _0210E184[];
-NOT_DECOMPILED const MapFarSysScroll _0210E1AC[];
-NOT_DECOMPILED const MapFarSysScroll _0210E1D4[];
-NOT_DECOMPILED const MapFarSysScroll _0210E23C[];
-NOT_DECOMPILED const MapFarSysScroll _0210E2A4[];
-NOT_DECOMPILED const MapFarSysScroll _0210E30C[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ3Sky[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollZ2A[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ7Sky[];
+NOT_DECOMPILED const MapFarSysStrip MapFarSys__stripsZ7SkyWifi[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollZ11[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollZ11Wifi[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollZ11Underground[];
+NOT_DECOMPILED const MapFarSysScroll MapFarSys__scrollTutorial[];
+#endif
 
 static MapFarSysProcessFunc MapFarSys__ProcessTable[STAGE_COUNT] = {
     [STAGE_Z11]               = MapFarSys__Process_Z1,
@@ -255,7 +381,7 @@ static MapFarSysReleaseFunc MapFarSys__ReleaseTable[STAGE_COUNT] = {
 // FUNCTION DECLS
 // --------------------
 
-static void MapFarSys__Func_200D144(u32 *dst, s32 start, s32 end, s32 waterLevel, s32 a5, s32 a6, s32 a7, struct MapFarSysUnknown200D144 *unknown);
+static void MapFarSys__DrawStrips(u32 *lines, u16 start, u16 end, s16 firstLine, fx32 x, fx32 scale, fx32 scaleStep, const MapFarSysStrip *strip);
 
 // --------------------
 // INLINE FUNCTIONS
@@ -387,13 +513,13 @@ void MapFarSys__AdvanceScrollSpeed(s32 id, fx32 move)
         MapFarSys__sVars.scrollControl->scrollSpeed[id].x += move;
 }
 
-void MapFarSys__Func_200B524(s32 a1, s32 a2, s32 a3, s8 id)
+void MapFarSys__SetScrollID(s32 x, s32 y, s32 scrollID, s8 id)
 {
     if (MapFarSys__sVars.scrollControl != NULL && id >= 0 && id < 2)
     {
-        if (a3 != MapFarSys__sVars.scrollControl->field_638[id])
+        if (scrollID != MapFarSys__sVars.scrollControl->scrollID[id])
         {
-            MapFarSys__sVars.scrollControl->field_638[id] = a3;
+            MapFarSys__sVars.scrollControl->scrollID[id] = scrollID;
             MapFarSys__sVars.scrollControl->flags |= 1 << id;
         }
     }
@@ -654,16 +780,16 @@ void MapFarSys__Build_Z1(void)
         {
             if ((gameState.gameFlag & (GAME_FLAG_USE_WIFI | GAME_FLAG_IS_VS_BATTLE)) == (GAME_FLAG_USE_WIFI | GAME_FLAG_IS_VS_BATTLE))
             {
-                LoadScrollInfo(_0210E23C);
+                LoadScrollInfo(MapFarSys__scrollZ11Wifi);
             }
             else
             {
-                LoadScrollInfo(_0210E1D4);
+                LoadScrollInfo(MapFarSys__scrollZ11);
             }
         }
         else
         {
-            LoadScrollInfo(_0210E30C);
+            LoadScrollInfo(MapFarSys__scrollTutorial);
 
             MapFarSys__sVars.scrollControl->scrollSpeedY[0] = MapFarSys__sVars.scrollControl->scrollSpeedY[1] = HW_LCD_DUAL_HEIGHT;
         }
@@ -698,7 +824,7 @@ void MapFarSys__Build_Z2(void)
     RenderCore_PrepareDMA(0, MapFarSys__sVars.scrollControl->bg1VOfs, MapFarSys__sVars.scrollControl->bg1VOfs_2, (void *)REG_BG1VOFS_ADDR, 2);
     RenderCore_PrepareDMA(1, MapFarSys__sVars.scrollControl->bg1VOfs_sub, MapFarSys__sVars.scrollControl->bg1VOfs_sub_2, (void *)REG_DB_BG1VOFS_ADDR, 2);
 
-    LoadScrollInfo(_0210E160);
+    LoadScrollInfo(MapFarSys__scrollZ2A);
 }
 
 void MapFarSys__Build_Z3(void)
@@ -884,10 +1010,103 @@ void MapFarSys__Build_Z9(void)
     RenderCore_PrepareDMA(1, unknown->x8.field_4[2], unknown->x8.field_4[6], (void *)REG_DB_BG1OFS_ADDR, 2);
 }
 
+#ifdef NON_MATCHING
+RUSH_INLINE BOOL IsWifiVsBattle(void)
+{
+    return (gameState.gameFlag & (GAME_FLAG_USE_WIFI | GAME_FLAG_IS_VS_BATTLE)) == (GAME_FLAG_USE_WIFI | GAME_FLAG_IS_VS_BATTLE);
+}
+
+// Adds to the backgrounds what they move by themselves.
+RUSH_INLINE void ApplyScrollSpeed(void)
+{
+    struct MapFarSysUnknown *control = MapFarSys__sVars.scrollControl;
+
+    mapCamera.camera[GRAPHICS_ENGINE_A].bgPos.x += control->scrollSpeed[GRAPHICS_ENGINE_A].x;
+    mapCamera.camera[GRAPHICS_ENGINE_B].bgPos.x += control->scrollSpeed[GRAPHICS_ENGINE_B].x;
+}
+
+RUSH_INLINE void *GetZ11Scroll(MapSysCamera *camera)
+{
+    if (camera->disp_pos.x >= Z11_UNDERGROUND_X)
+        return (void *)MapFarSys__scrollZ11Underground;
+
+    return IsWifiVsBattle() ? (void *)MapFarSys__scrollZ11Wifi : (void *)MapFarSys__scrollZ11;
+}
+
+// Moves each band of a background by itself, as clouds are: a band has the lines from the last one's end up to its own.
+RUSH_INLINE void ProcessBands(const fx16 *speeds, const u16 *ends, s32 count)
+{
+    u16 offsets[BAND_COUNT_MAX];
+
+    struct MapFarSysUnknown *control = MapFarSys__sVars.scrollControl;
+
+    MapFarSys__DoFarScrollX(FAR_SCROLL_SPEED);
+    MapFarSys__DoFarScrollY();
+    ApplyScrollSpeed();
+
+    s32 timer = control->field_63C.x8.timer;
+    for (s32 b = 0; b < count; b++)
+    {
+        offsets[b] = (u32)(timer * speeds[b]) >> FX32_SHIFT;
+    }
+
+    for (s32 i = 0; i < GRAPHICS_ENGINE_COUNT; i++)
+    {
+        u16 *lines = RenderCore_GetDMASrc(i);
+        u16 bgLine = FX32_TO_WHOLE(mapCamera.camera[i].bgPos.y);
+        u16 x      = FX32_TO_WHOLE(mapCamera.camera[i].bgPos.x);
+
+        u16 line = 0;
+        for (s32 b = 0; b < count; b++)
+        {
+            if (bgLine >= ends[b])
+                continue;
+
+            u16 height = ends[b] - bgLine;
+            if (line + height > HW_LCD_HEIGHT)
+                height = HW_LCD_HEIGHT - line;
+
+            if (height != 0)
+                MI_CpuFill16(&lines[line], (u16)(x + offsets[b]), height * sizeof(u16));
+
+            line += height;
+            bgLine = ends[b];
+        }
+
+        RenderCore_PrepareDMASwapBuffer(i);
+    }
+
+    control->field_63C.x8.timer++;
+}
+#endif
+
+// The first zone: the sea and its clouds, and the cave its first act goes into.
 NONMATCH_FUNC void MapFarSys__Process_Z1(void)
 {
 #ifdef NON_MATCHING
+    MapFarSys__DoFarScrollX(FAR_SCROLL_SPEED);
+    MapFarSys__DoFarScrollY();
+    ApplyScrollSpeed();
 
+    if (gameState.stageID != STAGE_Z11 && gameState.stageID != STAGE_TUTORIAL)
+        return;
+
+    if (gameState.stageID == STAGE_Z11)
+    {
+        void *scroll = GetZ11Scroll(&mapCamera.camera[GRAPHICS_ENGINE_A]);
+
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0)
+        {
+            LoadScrollInfo(scroll);
+        }
+        else
+        {
+            MapFarSys__sVars.scrollControl->scroll1[GRAPHICS_ENGINE_A][0] = scroll;
+            MapFarSys__sVars.scrollControl->scroll1[GRAPHICS_ENGINE_B][0] = GetZ11Scroll(&mapCamera.camera[GRAPHICS_ENGINE_B]);
+        }
+    }
+
+    MapFarSys__ProcessScroll();
 #else
     // clang-format off
 	stmdb sp!, {r3, lr}
@@ -919,7 +1138,7 @@ NONMATCH_FUNC void MapFarSys__Process_Z1(void)
 	beq _0200C03C
 	cmp r1, #0x600000
 	blt _0200BFF0
-	ldr r2, =_0210E2A4
+	ldr r2, =MapFarSys__scrollZ11Underground
 	ldr r1, =MapFarSys__sVars
 	str r2, [r0, #0x62c]
 	ldr r1, [r1, #8]
@@ -932,7 +1151,7 @@ _0200BFF0:
 	and r1, r1, #0x420
 	cmp r1, #0x420
 	bne _0200C020
-	ldr r2, =_0210E23C
+	ldr r2, =MapFarSys__scrollZ11Wifi
 	ldr r1, =MapFarSys__sVars
 	str r2, [r0, #0x62c]
 	ldr r1, [r1, #8]
@@ -940,7 +1159,7 @@ _0200BFF0:
 	str r0, [r1, #0x620]
 	b _0200C0C8
 _0200C020:
-	ldr r2, =_0210E1D4
+	ldr r2, =MapFarSys__scrollZ11
 	ldr r1, =MapFarSys__sVars
 	str r2, [r0, #0x62c]
 	ldr r1, [r1, #8]
@@ -949,16 +1168,16 @@ _0200C020:
 	b _0200C0C8
 _0200C03C:
 	cmp r1, #0x600000
-	ldrge r1, =_0210E2A4
+	ldrge r1, =MapFarSys__scrollZ11Underground
 	strge r1, [r0, #0x620]
 	bge _0200C06C
 	ldr r1, =gameState
 	ldr r1, [r1, #0x10]
 	and r1, r1, #0x420
 	cmp r1, #0x420
-	ldreq r1, =_0210E23C
+	ldreq r1, =MapFarSys__scrollZ11Wifi
 	streq r1, [r0, #0x620]
-	ldrne r1, =_0210E1D4
+	ldrne r1, =MapFarSys__scrollZ11
 	strne r1, [r0, #0x620]
 _0200C06C:
 	ldr r0, =mapCamera
@@ -966,7 +1185,7 @@ _0200C06C:
 	cmp r0, #0x600000
 	blt _0200C090
 	ldr r0, =MapFarSys__sVars
-	ldr r1, =_0210E2A4
+	ldr r1, =MapFarSys__scrollZ11Underground
 	ldr r0, [r0, #8]
 	str r1, [r0, #0x62c]
 	b _0200C0C8
@@ -977,13 +1196,13 @@ _0200C090:
 	cmp r0, #0x420
 	bne _0200C0B8
 	ldr r0, =MapFarSys__sVars
-	ldr r1, =_0210E23C
+	ldr r1, =MapFarSys__scrollZ11Wifi
 	ldr r0, [r0, #8]
 	str r1, [r0, #0x62c]
 	b _0200C0C8
 _0200C0B8:
 	ldr r0, =MapFarSys__sVars
-	ldr r1, =_0210E1D4
+	ldr r1, =MapFarSys__scrollZ11
 	ldr r0, [r0, #8]
 	str r1, [r0, #0x62c]
 _0200C0C8:
@@ -994,17 +1213,41 @@ _0200C0C8:
 #endif
 }
 
+// The second zone, whose background is changed by triggers of the stage.
 NONMATCH_FUNC void MapFarSys__Process_Z2(void)
 {
 #ifdef NON_MATCHING
+    for (s32 i = 0; i < GRAPHICS_ENGINE_COUNT; i++)
+    {
+        if ((MapFarSys__sVars.scrollControl->flags & (1 << i)) == 0)
+            continue;
 
+        switch (MapFarSys__sVars.scrollControl->scrollID[i])
+        {
+            case 0:
+                MapFarSys__sVars.scrollControl->scroll1[i][0]   = (void *)MapFarSys__scrollZ2A;
+                MapFarSys__sVars.scrollControl->scrollSpeedY[i] = HW_LCD_DUAL_HEIGHT;
+                break;
+
+            case 1:
+                MapFarSys__sVars.scrollControl->scroll1[i][0]   = (void *)MapFarSys__scrollZ2B;
+                MapFarSys__sVars.scrollControl->scrollSpeedY[i] = HW_LCD_DUAL_HEIGHT;
+                break;
+        }
+
+        MapFarSys__sVars.scrollControl->flags &= ~(1 << i);
+    }
+
+    MapFarSys__DoFarScrollX(FAR_SCROLL_SPEED);
+    MapFarSys__DoFarScrollY();
+    MapFarSys__ProcessScroll();
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
 	mov lr, #0
 	mov r0, #0x1d0
-	ldr r1, =_0210E094
-	ldr r3, =_0210E160
+	ldr r1, =MapFarSys__scrollZ2B
+	ldr r3, =MapFarSys__scrollZ2A
 	ldr r6, =MapFarSys__sVars
 	mov r4, lr
 	mov r2, r0
@@ -1056,10 +1299,96 @@ _0200C17C:
 #endif
 }
 
+// The third zone: the water's surface is where the stage's is, and its bottom comes up as the camera goes down.
 NONMATCH_FUNC void MapFarSys__Process_Z3(void)
 {
 #ifdef NON_MATCHING
+    struct MapFarSysUnknown *control = MapFarSys__sVars.scrollControl;
 
+    s32 viewHeight = (mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0 ? HW_LCD_DUAL_HEIGHT : HW_LCD_HEIGHT;
+
+    for (s32 i = 0; i < GRAPHICS_ENGINE_COUNT; i++)
+    {
+        MapSysCamera *camera = &mapCamera.camera[i];
+        s32 waterTop, waterBottom, skyLine;
+
+        fx32 scrollSpeed = MapFarSys__sVars.scrollControl->scrollSpeed[i].x;
+        u32 *lines       = RenderCore_GetDMASrc(i);
+        s32 waterLevel   = camera->waterLevel;
+
+        // From the top of the view, which is both screens when they are used as one
+        s32 viewY = FX32_TO_WHOLE(camera->disp_pos.y);
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0 && camera != MapSys__GetCameraA())
+            viewY -= BOTTOM_SCREEN_CAMERA_OFFSET;
+
+        waterTop = waterLevel - viewY;
+        if (waterTop < viewHeight)
+        {
+            s32 lowestTop = waterLevel - (mapCamera.camControl.height - viewHeight);
+            fx32 progress = FX_DivS32(FX32_FROM_WHOLE(waterTop - lowestTop), viewHeight - lowestTop);
+
+            waterBottom = InterpolateEased(viewHeight - Z3_WATER_BOTTOM_ABOVE, viewHeight + Z3_WATER_MIN_HEIGHT, FLOAT_TO_FX32(1.0), progress, FLOAT_TO_FX32(0.0));
+            if (waterBottom - waterTop < Z3_WATER_MIN_HEIGHT)
+                waterBottom = waterTop + Z3_WATER_MIN_HEIGHT;
+        }
+        else
+        {
+            waterBottom = waterTop + Z3_WATER_MIN_HEIGHT;
+        }
+
+        if (camera == MapSys__GetCameraA() || (mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) == 0)
+            skyLine = 0;
+        else
+            skyLine = BOTTOM_SCREEN_CAMERA_OFFSET;
+
+        // From the top of the screen
+        if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0 && MapSys__GetCameraA() != camera)
+        {
+            waterTop -= BOTTOM_SCREEN_CAMERA_OFFSET;
+            waterBottom -= BOTTOM_SCREEN_CAMERA_OFFSET;
+        }
+
+        if (waterTop > 0)
+        {
+            MapFarSys__DrawStrips(lines, 0, waterTop > HW_LCD_HEIGHT ? HW_LCD_HEIGHT - 1 : waterTop - 1, -skyLine, camera->disp_pos.x + scrollSpeed * 16, Z3_WATER_SCALE,
+                                  FLOAT_TO_FX32(0.0), MapFarSys__stripsZ3Sky);
+        }
+
+        if (waterTop < HW_LCD_HEIGHT && waterBottom > 0)
+        {
+            MapFarSys__DrawStrips(lines, waterTop < 0 ? 0 : waterTop, waterBottom > HW_LCD_HEIGHT ? HW_LCD_HEIGHT - 1 : waterBottom - 1, waterTop,
+                                  camera->disp_pos.x + scrollSpeed * 16, Z3_WATER_SCALE, FLOAT_TO_FX32(0.0), MapFarSys__stripsZ3Water);
+        }
+
+        if (waterBottom < HW_LCD_HEIGHT)
+        {
+            MapFarSys__DrawStrips(lines, waterBottom < 0 ? 0 : waterBottom, HW_LCD_HEIGHT - 1, waterBottom, camera->disp_pos.x + scrollSpeed * 16, Z3_WATER_SCALE,
+                                  Z3_WATER_SCALE_STEP, MapFarSys__stripsZ3Bottom);
+        }
+
+        if (waterTop < HW_LCD_HEIGHT)
+        {
+            s32 depth;
+            u16 start;
+            if (waterTop < 0)
+            {
+                start = 0;
+                depth = -waterTop;
+            }
+            else
+            {
+                start = waterTop;
+                depth = 0;
+            }
+
+            FontDMAControl__AddRipple((u16 *)lines, (u8)start, HW_LCD_HEIGHT - 1, 0, 0, depth * 16 + Z3_RIPPLE_AMPLITUDE, WATER_RIPPLE_AMPLITUDE_STEP, Z3_RIPPLE_POS_STEP, 0,
+                                      (start - waterBottom) * Z3_RIPPLE_POS_STEP + control->field_63C.x16.timer * WATER_RIPPLE_FRAME_STEP);
+        }
+
+        RenderCore_PrepareDMASwapBuffer(i);
+    }
+
+    control->field_63C.x16.timer++;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1115,7 +1444,7 @@ _0200C234:
 	ldr r0, [sp, #0x18]
 	add r1, r10, #0x30
 	mov r2, #0x1000
-	bl Unknown2051334__Func_2051534
+	bl InterpolateEased
 	mov r9, r0
 	sub r0, r9, r8
 	cmp r0, #0x30
@@ -1157,7 +1486,7 @@ _0200C2DC:
 	str r1, [sp, #4]
 	mov r1, #0
 	str r1, [sp, #8]
-	ldr r1, =_0210E140
+	ldr r1, =MapFarSys__stripsZ3Sky
 	movgt r2, #0xbf
 	movle r0, r0, lsl #0x10
 	movle r2, r0, lsr #0x10
@@ -1167,7 +1496,7 @@ _0200C2DC:
 	str r1, [sp, #0xc]
 	mov r0, r6
 	mov r1, #0
-	bl MapFarSys__Func_200D144
+	bl MapFarSys__DrawStrips
 _0200C334:
 	cmp r8, #0xc0
 	bge _0200C39C
@@ -1181,7 +1510,7 @@ _0200C334:
 	str r3, [sp, #4]
 	mov r3, #0
 	str r3, [sp, #8]
-	ldr r3, =_0210E0A4
+	ldr r3, =MapFarSys__stripsZ3Water
 	movlt r1, #0
 	movge r0, r8, lsl #0x10
 	movge r1, r0, lsr #0x10
@@ -1194,7 +1523,7 @@ _0200C334:
 	movle r2, r0, lsr #0x10
 	mov r0, r6
 	mov r3, r3, asr #0x10
-	bl MapFarSys__Func_200D144
+	bl MapFarSys__DrawStrips
 _0200C39C:
 	cmp r9, #0xc0
 	bge _0200C3EC
@@ -1206,7 +1535,7 @@ _0200C39C:
 	str r2, [sp, #4]
 	mov r2, #0x200
 	str r2, [sp, #8]
-	ldr r2, =_0210E0D8
+	ldr r2, =MapFarSys__stripsZ3Bottom
 	mov r3, r9, lsl #0x10
 	str r2, [sp, #0xc]
 	movlt r1, #0
@@ -1215,7 +1544,7 @@ _0200C39C:
 	mov r0, r6
 	mov r2, #0xbf
 	mov r3, r3, asr #0x10
-	bl MapFarSys__Func_200D144
+	bl MapFarSys__DrawStrips
 _0200C3EC:
 	cmp r8, #0xc0
 	bge _0200C460
@@ -1245,7 +1574,7 @@ _0200C3EC:
 	and r1, r1, #0xff
 	mov r2, #0xbf
 	mov r3, #0
-	bl FontDMAControl__Func_20520B0
+	bl FontDMAControl__AddRipple
 _0200C460:
 	and r0, r5, #0xff
 	bl RenderCore_PrepareDMASwapBuffer
@@ -1265,10 +1594,14 @@ _0200C474:
 #endif
 }
 
+// The fourth zone: four bands of clouds, the higher the faster.
 NONMATCH_FUNC void MapFarSys__Process_Z4(void)
 {
 #ifdef NON_MATCHING
+    static const fx16 speeds[] = { FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(0.75), FLOAT_TO_FX32(0.5), FLOAT_TO_FX32(0.25) };
+    static const u16 ends[]    = { 64, 148, 312, 512 };
 
+    ProcessBands(speeds, ends, ARRAY_COUNT(ends));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1404,10 +1737,15 @@ void MapFarSys__Process_Z5(void)
     mapCamera.camera[1].bgPos.x += MapFarSys__sVars.scrollControl->scrollSpeed[1].x;
 }
 
+// The sixth zone: nine bands of clouds.
 NONMATCH_FUNC void MapFarSys__Process_Z6(void)
 {
 #ifdef NON_MATCHING
+    static const fx16 speeds[] = { FLOAT_TO_FX32(0.05), FLOAT_TO_FX32(0.1), FLOAT_TO_FX32(0.15), FLOAT_TO_FX32(0.1), FLOAT_TO_FX32(0.05),
+                                   FLOAT_TO_FX32(0.1),  FLOAT_TO_FX32(0.15), FLOAT_TO_FX32(0.2), FLOAT_TO_FX32(0.25) };
+    static const u16 ends[]    = { 96, 168, 264, 368, 376, 384, 392, 416, 512 };
 
+    ProcessBands(speeds, ends, ARRAY_COUNT(ends));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1541,10 +1879,155 @@ _0200C87C:
 #endif
 }
 
+// The seventh zone: a sky down to the water, which is where the stage's is, or over it when it isn't to be seen yet.
 NONMATCH_FUNC void MapFarSys__Process_Z7(void)
 {
 #ifdef NON_MATCHING
+    struct MapFarSysUnknown *control = MapFarSys__sVars.scrollControl;
 
+    const MapFarSysStrip *skyStrips, *waterStrips;
+    if (IsWifiVsBattle())
+    {
+        skyStrips   = MapFarSys__stripsZ7SkyWifi;
+        waterStrips = MapFarSys__stripsZ7WaterWifi;
+    }
+    else
+    {
+        skyStrips   = MapFarSys__stripsZ7Sky;
+        waterStrips = MapFarSys__stripsZ7Water;
+    }
+
+    // The camera with the top of what each one sees
+    MapSysCamera *views[GRAPHICS_ENGINE_COUNT];
+    s32 viewHeight;
+    if ((mapCamera.camControl.flags & MAPSYS_CAMERACTRL_FLAG_USE_TWO_SCREENS) != 0)
+    {
+        views[GRAPHICS_ENGINE_A] = MapSys__GetCameraA();
+        views[GRAPHICS_ENGINE_B] = MapSys__GetCameraA();
+        viewHeight               = HW_LCD_DUAL_HEIGHT;
+    }
+    else
+    {
+        views[GRAPHICS_ENGINE_A] = &mapCamera.camera[GRAPHICS_ENGINE_A];
+        views[GRAPHICS_ENGINE_B] = &mapCamera.camera[GRAPHICS_ENGINE_B];
+        viewHeight               = HW_LCD_HEIGHT;
+    }
+
+    MapFarSys__DoFarScrollX(FAR_SCROLL_SPEED_Z7);
+    ApplyScrollSpeed();
+
+    for (s32 i = 0; i < GRAPHICS_ENGINE_COUNT; i++)
+    {
+        MapSysCamera *camera = &mapCamera.camera[i];
+        MapSysCamera *view   = views[i];
+        s32 surface; // the first line of the water in the screen
+
+        s32 waterLevel = camera->waterLevel;
+        s32 skyHeight, waterHeight;
+        if (waterLevel != 0)
+        {
+            skyHeight   = waterLevel - Z7_SURFACE_HEIGHT;
+            waterHeight = mapCamera.camControl.height - skyHeight;
+        }
+        else
+        {
+            skyHeight   = mapCamera.camControl.height;
+            waterHeight = 0;
+            waterLevel  = MAPSYS_WATERLEVEL_NONE;
+        }
+
+        fx32 viewY      = view->disp_pos.y;
+        fx32 viewOffset = camera->disp_pos.y - viewY;
+
+        if (viewY + FX32_FROM_WHOLE(viewHeight) <= FX32_FROM_WHOLE(waterLevel) - FX32_FROM_WHOLE(Z7_SURFACE_HEIGHT))
+        {
+            // no water to be seen
+            camera->bgPos.y = viewOffset + FX_DivS32(camera->disp_pos.y * (Z7_SKY_HEIGHT - viewHeight), skyHeight - viewHeight);
+            surface         = HW_LCD_HEIGHT - 1;
+        }
+        else if (viewY < FX32_FROM_WHOLE(skyHeight))
+        {
+            surface = skyHeight - FX32_TO_WHOLE(camera->disp_pos.y);
+            if (surface > 0)
+            {
+                s32 height      = waterLevel - Z7_SURFACE_HEIGHT - FX32_TO_WHOLE(viewY);
+                camera->bgPos.y = viewOffset + (FX32_FROM_WHOLE(Z7_SKY_HEIGHT) - FX32_FROM_WHOLE(height) - FX_DivS32(FX32_FROM_WHOLE((viewHeight - height) * 64), viewHeight));
+            }
+            else
+            {
+                camera->bgPos.y = FX32_FROM_WHOLE(-surface);
+            }
+        }
+        else if (viewY < FX32_FROM_WHOLE(waterLevel))
+        {
+            surface         = skyHeight - FX32_TO_WHOLE(camera->disp_pos.y);
+            camera->bgPos.y = FX32_FROM_WHOLE(-surface);
+        }
+        else
+        {
+            fx32 depth      = viewY - FX32_FROM_WHOLE(skyHeight) - FX32_FROM_WHOLE(Z7_SURFACE_HEIGHT);
+            camera->bgPos.y = viewOffset + (FX_DivS32((Z7_BG_HEIGHT - viewHeight) * depth, waterHeight - Z7_SURFACE_HEIGHT - viewHeight) + FX32_FROM_WHOLE(Z7_SURFACE_HEIGHT));
+            surface         = waterLevel - FX32_TO_WHOLE(view->disp_pos.y) - Z7_SURFACE_HEIGHT - FX32_TO_WHOLE(viewOffset);
+        }
+
+        u32 *lines = RenderCore_GetDMASrc(i);
+
+        if (surface > 0)
+        {
+            MapFarSys__DrawStrips(lines, 0, surface > HW_LCD_HEIGHT - 1 ? HW_LCD_HEIGHT - 1 : surface, FX32_TO_WHOLE(-camera->bgPos.y), camera->bgPos.x, FLOAT_TO_FX32(1.0),
+                                  FLOAT_TO_FX32(0.0), skyStrips);
+        }
+
+        if (surface < HW_LCD_HEIGHT)
+        {
+            u16 start;
+            s16 waterLine, rippleStart;
+            if (surface <= 0)
+            {
+                start       = 0;
+                waterLine   = FX32_TO_WHOLE(-camera->bgPos.y);
+                rippleStart = surface + Z7_SURFACE_HEIGHT;
+            }
+            else
+            {
+                start       = surface;
+                waterLine   = surface;
+                rippleStart = (u8)(start + Z7_SURFACE_HEIGHT);
+            }
+
+            if (rippleStart < 0)
+                rippleStart = 0;
+            else if (rippleStart > HW_LCD_HEIGHT - 1)
+                rippleStart = HW_LCD_HEIGHT - 1;
+
+            MapFarSys__DrawStrips(lines, start, HW_LCD_HEIGHT - 1, waterLine, camera->bgPos.x * 2, FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(0.0), waterStrips);
+
+            // The ripples as they are at the first line, from what they are at the surface
+            fx32 amplitude = Z7_RIPPLE_AMPLITUDE;
+            fx32 posStep   = Z7_RIPPLE_POS_STEP;
+            fx32 pos       = control->field_63C.x16.timer * WATER_RIPPLE_FRAME_STEP;
+            if (surface < -Z7_SURFACE_HEIGHT)
+            {
+                s32 depth = -Z7_SURFACE_HEIGHT - waterLine;
+
+                amplitude += depth * WATER_RIPPLE_AMPLITUDE_STEP;
+                posStep += depth * Z7_RIPPLE_POS_ACCELERATION;
+                if (posStep < 0)
+                    posStep = 0;
+
+                if (depth > Z7_RIPPLE_DEPTH_MAX)
+                    pos += Z7_RIPPLE_DEPTH_MAX * Z7_RIPPLE_POS_STEP + ((Z7_RIPPLE_DEPTH_MAX * (Z7_RIPPLE_DEPTH_MAX + 1) * Z7_RIPPLE_POS_ACCELERATION) >> 1);
+                else
+                    pos += depth * Z7_RIPPLE_POS_STEP + ((depth * (depth + 1) * Z7_RIPPLE_POS_ACCELERATION) >> 1);
+            }
+
+            FontDMAControl__AddRipple((u16 *)lines, (u8)rippleStart, HW_LCD_HEIGHT - 1, 0, 0, amplitude, WATER_RIPPLE_AMPLITUDE_STEP, posStep, Z7_RIPPLE_POS_ACCELERATION, pos);
+        }
+
+        RenderCore_PrepareDMASwapBuffer(i);
+    }
+
+    control->field_63C.x16.timer++;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1557,15 +2040,15 @@ NONMATCH_FUNC void MapFarSys__Process_Z7(void)
 	and r0, r2, #0x420
 	cmp r0, #0x420
 	bne _0200C8E4
-	ldr r0, =_0210E1AC
+	ldr r0, =MapFarSys__stripsZ7SkyWifi
 	str r0, [sp, #0x28]
-	ldr r0, =_0210E108
+	ldr r0, =MapFarSys__stripsZ7WaterWifi
 	str r0, [sp, #0x24]
 	b _0200C8F4
 _0200C8E4:
-	ldr r0, =_0210E184
+	ldr r0, =MapFarSys__stripsZ7Sky
 	str r0, [sp, #0x28]
-	ldr r0, =_0210E0F0
+	ldr r0, =MapFarSys__stripsZ7Water
 	str r0, [sp, #0x24]
 _0200C8F4:
 	ldr r1, =mapCamera
@@ -1713,7 +2196,7 @@ _0200CAB4:
 	mov r0, r8
 	mov r1, #0
 	mov r3, r3, asr #0x10
-	bl MapFarSys__Func_200D144
+	bl MapFarSys__DrawStrips
 _0200CB14:
 	cmp r6, #0xc0
 	bge _0200CC48
@@ -1755,7 +2238,7 @@ _0200CB70:
 	mov r0, r8
 	mov r2, #0xbf
 	mov r3, r9
-	bl MapFarSys__Func_200D144
+	bl MapFarSys__DrawStrips
 	ldr r0, [sp, #0x30]
 	mov r2, #0x1800
 	cmp r6, r0
@@ -1796,7 +2279,7 @@ _0200CC14:
 	mov r2, #0xbf
 	mov r3, r8
 	str r6, [sp, #0x14]
-	bl FontDMAControl__Func_20520B0
+	bl FontDMAControl__AddRipple
 _0200CC48:
 	and r0, r5, #0xff
 	bl RenderCore_PrepareDMASwapBuffer
@@ -1816,10 +2299,14 @@ _0200CC48:
 #endif
 }
 
+// The hidden islands: two bands of clouds over a sea that stays.
 NONMATCH_FUNC void MapFarSys__Process_Z9(void)
 {
 #ifdef NON_MATCHING
+    static const fx16 speeds[] = { FLOAT_TO_FX32(0.25), FLOAT_TO_FX32(0.1), FLOAT_TO_FX32(0.0) };
+    static const u16 ends[]    = { 104, 224, 512 };
 
+    ProcessBands(speeds, ends, ARRAY_COUNT(ends));
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -2042,10 +2529,64 @@ void MapFarSys__ProcessScroll(void)
     }
 }
 
-NONMATCH_FUNC void MapFarSys__Func_200D144(u32 *dst, s32 start, s32 end, s32 waterLevel, s32 a5, s32 a6, s32 a7, struct MapFarSysUnknown200D144 *unknown)
+// Gives the lines of a screen their place in the background (BG1HOFS and BG1VOFS as one), from the first strip at the
+// line given on. Each repetition of a strip is moved by its x times its scale, which the strips change on the way.
+NONMATCH_FUNC void MapFarSys__DrawStrips(u32 *lines, u16 start, u16 end, s16 firstLine, fx32 x, fx32 scale, fx32 scaleStep, const MapFarSysStrip *strip)
 {
 #ifdef NON_MATCHING
+    u32 skip    = 0; // the lines of the first strip that are above of what is drawn
+    u16 repeats = 0;
+    s32 line    = firstLine;
 
+    while (line <= end)
+    {
+        s32 stripsHeight = (u16)(strip->count * strip->height);
+
+        if (line >= start)
+        {
+            if (repeats == 0)
+                repeats = strip->count;
+
+            while (line <= end && repeats != 0)
+            {
+                u16 y      = strip->line + skip - line;
+                u32 height = strip->height - skip;
+                u32 value  = (FX32_TO_WHOLE(FX_Mul(x, scale)) & BG_POS_MASK) | ((y & BG_POS_MASK) << 16);
+
+                if (line + height > end)
+                    height = end - line + 1;
+
+                MI_CpuFill32(&lines[line], value, height * sizeof(u32));
+
+                skip = 0;
+                line += height;
+                scale += scaleStep;
+                x += FX32_FROM_WHOLE(strip->speed);
+                repeats--;
+            }
+
+            strip++;
+        }
+        else if (line + stripsHeight > start)
+        {
+            // it starts in the middle of this one
+            s32 above = start - line;
+            s32 count = FX_DivS32(above, strip->height);
+
+            skip    = (u16)(above - strip->height * count);
+            repeats = strip->count - count;
+            x += FX32_FROM_WHOLE(strip->speed) * count;
+            scale += scaleStep * count;
+            line = start;
+        }
+        else
+        {
+            x += FX32_FROM_WHOLE(strip->speed) * strip->count;
+            scale += scaleStep * strip->count;
+            line += stripsHeight;
+            strip++;
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}

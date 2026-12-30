@@ -192,7 +192,11 @@ static const struct ViDockNpcAssetInfo sResConfigFileTable[] = {
 
 // TODO: uncomment this when all funcs are decompiled, until then it doesn't seem like the variables want to to align properly?
 // static const CViDockNpcAssetBundle sDockNpcAssets[1] = { { "bb/vi_npc.bb", 0x400 } };
+#ifdef NON_MATCHING
+extern const CViDockNpcAssetBundle sDockNpcAssets[1] = { { "bb/vi_npc.bb", 0x400 } };
+#else
 extern const CViDockNpcAssetBundle sDockNpcAssets[1];
+#endif
 
 // --------------------
 // FUNCTIONS

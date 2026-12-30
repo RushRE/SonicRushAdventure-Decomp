@@ -2986,10 +2986,93 @@ void Player__Action_DiveStandLaunch(Player *player, GameObjectTask *other, fx32 
     PlayPlayerSfx(player, PLAYER_SEQPLAYER_COMMON, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_SPRING);
 }
 
+// The half pipe: the player swings from side to side under its mouth, keeping these in the gimmick's values
+#define PLAYER_HALFPIPE_TOP_Y(player)      (player)->gimmick.value1 // height of the mouth
+#define PLAYER_HALFPIPE_DEPTH(player)      (player)->gimmick.value2 // how deep this swing goes
+#define PLAYER_HALFPIPE_WOBBLE(player)     (player)->gimmick.value3 // angle of a small ripple on the depth
+#define PLAYER_HALFPIPE_SPEED(player)      (player)->gimmick.value4 // ground speed at the last turn
+#define PLAYER_HALFPIPE_MIN_SPEED          FLOAT_TO_FX32(2.0)
+#define PLAYER_HALFPIPE_DEPTH_PER_SPEED    52
+#define PLAYER_HALFPIPE_DEPTH_MIN          FLOAT_TO_FX32(64.0)  // shallower swings have no turn of the model
+#define PLAYER_HALFPIPE_DEPTH_TRICKS       FLOAT_TO_FX32(128.0) // from this depth on tricks can be done
+#define PLAYER_HALFPIPE_BULGE_MAX          FLOAT_TO_FX32(80.0)  // how far towards the screen the swing reaches
+#define PLAYER_HALFPIPE_ADVANCE            0x1998               //? about 1.6 pixels a frame along the pipe
+#define PLAYER_HALFPIPE_TRICK_WAIT         24                   // frames before a trick is shown over a finisher
+#define PLAYER_HALFPIPE_COOLDOWN_MAX       0xFF
+
+enum PlayerHalfpipeStep_
+{
+    PLAYER_HALFPIPE_STEP_DROP,
+    PLAYER_HALFPIPE_STEP_SWING_DEEP,
+    PLAYER_HALFPIPE_STEP_RISE,
+    PLAYER_HALFPIPE_STEP_STOPPED,
+};
+
+// Steps of being hauled aboard the mine truck
+enum PlayerEnterTruckStep_
+{
+    PLAYER_ENTERTRUCK_STEP_HANG,
+    PLAYER_ENTERTRUCK_STEP_SWING,
+    PLAYER_ENTERTRUCK_STEP_FLY,
+    PLAYER_ENTERTRUCK_STEP_LAND,
+};
+
+// Drops the player into a half pipe, going the way they were going; `flag` marks the pipe for the steps that follow
 NONMATCH_FUNC void Player__Action_EnterHalfpipe(Player *player, GameObjectTask *other, BOOL flag)
 {
 #ifdef NON_MATCHING
+    if ((player->playerFlag & PLAYER_FLAG_DEATH) != 0)
+        return;
 
+    if (player->objWork.state == (StageTaskState)Player__State_Halfpipe)
+        return;
+
+    Player__InitPhysics(player);
+    Player__InitGimmick(player, FALSE);
+    ObjRect__SetAttackStat(&player->colliders[1], OBS_RECT_WORK_ATTR_NONE, OBS_RECT_WORK_ATTR_NONE);
+
+    player->gimmickFlag |= PLAYER_GIMMICK_HIDE_SUPERBOOST;
+    player->playerFlag |= PLAYER_FLAG_DISABLE_TENSION_DRAIN;
+    player->objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_OBJ_COLLISIONS | STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT;
+
+    PLAYER_HALFPIPE_TOP_Y(player) = player->objWork.position.y;
+
+    if (player->objWork.groundVel > 0 || (player->objWork.groundVel == 0 && (player->objWork.displayFlag & DISPLAY_FLAG_FLIP_X) == 0))
+    {
+        player->objWork.displayFlag &= ~DISPLAY_FLAG_FLIP_X;
+
+        if (player->objWork.groundVel < PLAYER_HALFPIPE_MIN_SPEED)
+            player->objWork.groundVel = PLAYER_HALFPIPE_MIN_SPEED;
+    }
+    else
+    {
+        player->objWork.displayFlag |= DISPLAY_FLAG_FLIP_X;
+        player->playerFlag |= PLAYER_FLAG_USER_FLAG;
+
+        if (player->objWork.groundVel > -PLAYER_HALFPIPE_MIN_SPEED)
+            player->objWork.groundVel = -PLAYER_HALFPIPE_MIN_SPEED;
+    }
+
+    if (flag)
+        player->playerFlag |= PLAYER_FLAG_USER_FLAG;
+
+    PLAYER_HALFPIPE_DEPTH(player) = PLAYER_HALFPIPE_DEPTH_PER_SPEED * MATH_ABS(player->objWork.groundVel);
+    PLAYER_HALFPIPE_SPEED(player) = player->objWork.groundVel;
+    player->objWork.userTimer     = PLAYER_HALFPIPE_STEP_DROP;
+    PLAYER_HALFPIPE_WOBBLE(player) = FLOAT_DEG_TO_IDX(270.0);
+
+    if ((player->gimmickFlag & PLAYER_GIMMICK_SNOWBOARD) == 0)
+    {
+        Player__ChangeAction(player, PLAYER_ACTION_30);
+    }
+    else
+    {
+        Player__ChangeAction(player, PLAYER_ACTION_WALK_SNOWBOARD);
+        ChangePlayerSnowboardAction(player, PLAYERSNOWBOARD_ACTION_WALK);
+    }
+
+    player->objWork.displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    SetTaskState(&player->objWork, Player__State_Halfpipe);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -3092,10 +3175,193 @@ _020205CC:
 #endif
 }
 
+// Swings the player through the half pipe: down the wall, across the bottom with room for tricks and up to the turn
 NONMATCH_FUNC void Player__State_Halfpipe(Player *work)
 {
 #ifdef NON_MATCHING
+    work->objWork.prevPosition.x = work->objWork.position.x;
+    work->objWork.prevPosition.y = work->objWork.position.y;
+    work->objWork.prevPosition.z = work->objWork.position.z;
 
+    Player__Func_2020DB8(work);
+
+    fx32 speed = PLAYER_HALFPIPE_SPEED(work);
+    if (speed > FLOAT_TO_FX32(1.0) && MATH_ABS(work->objWork.groundVel) < MATH_ABS(speed >> 1))
+        work->objWork.groundVel = speed >> 1;
+    else if (speed > FLOAT_TO_FX32(4.0) && MATH_ABS(work->objWork.groundVel) > MATH_ABS(speed << 1))
+        work->objWork.groundVel = speed << 1;
+
+    PLAYER_HALFPIPE_WOBBLE(work) += FLOAT_DEG_TO_IDX(2.25);
+
+    if (work->objWork.groundVel > 0)
+        work->objWork.position.x += PLAYER_HALFPIPE_ADVANCE;
+    else if (work->objWork.groundVel < 0)
+        work->objWork.position.x -= PLAYER_HALFPIPE_ADVANCE;
+    else if ((work->objWork.displayFlag & DISPLAY_FLAG_FLIP_X) == 0)
+        work->objWork.position.x += PLAYER_HALFPIPE_ADVANCE;
+    else
+        work->objWork.position.x -= PLAYER_HALFPIPE_ADVANCE;
+
+    fx32 depth = PLAYER_HALFPIPE_DEPTH(work) >> 1;
+    depth += MultiplyFX(SinFX((u16)PLAYER_HALFPIPE_WOBBLE(work)), depth);
+    if (depth < 0)
+        depth = 0;
+
+    work->objWork.position.y = PLAYER_HALFPIPE_TOP_Y(work) - depth;
+    work->objWork.move.x     = work->objWork.position.x - work->objWork.prevPosition.x;
+    work->objWork.move.y     = work->objWork.position.y - work->objWork.prevPosition.y;
+
+    switch (work->objWork.userTimer)
+    {
+        case PLAYER_HALFPIPE_STEP_DROP:
+            work->objWork.dir.x = Math__Func_207B14C(FX_Div(MT_MATH_MIN(depth, PLAYER_HALFPIPE_DEPTH_MIN), PLAYER_HALFPIPE_DEPTH_MIN));
+            if ((work->playerFlag & PLAYER_FLAG_USER_FLAG) != 0)
+                work->objWork.dir.x = -work->objWork.dir.x;
+
+            Player__Func_2020C00(work, depth);
+
+            if (depth >= PLAYER_HALFPIPE_DEPTH_TRICKS)
+            {
+                work->objWork.userTimer = PLAYER_HALFPIPE_STEP_SWING_DEEP;
+
+                if ((work->gimmickFlag & PLAYER_GIMMICK_SNOWBOARD) != 0)
+                {
+                    Player__ChangeAction(work, PLAYER_ACTION_JUMP_SNOWBOARD_01);
+                    ChangePlayerSnowboardAction(work, PLAYERSNOWBOARD_ACTION_JUMP_01);
+                }
+
+                work->objWork.userWork   = 0;
+                work->trickCooldownTimer = 0;
+                work->playerFlag &= ~PLAYER_FLAG_FINISHED_TRICK_COMBO;
+            }
+
+            if (work->objWork.move.y >= 0)
+                work->objWork.userTimer = PLAYER_HALFPIPE_STEP_RISE;
+
+            work->objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+            break;
+
+        case PLAYER_HALFPIPE_STEP_SWING_DEEP:
+            if ((work->inputKeyPress & PLAYER_INPUT_JUMP) != 0)
+                work->objWork.userWork = work->inputKeyPress;
+
+            if (depth <= PLAYER_HALFPIPE_DEPTH_TRICKS)
+            {
+                work->objWork.userTimer = PLAYER_HALFPIPE_STEP_RISE;
+
+                if ((work->gimmickFlag & PLAYER_GIMMICK_SNOWBOARD) == 0)
+                {
+                    Player__ChangeAction(work, PLAYER_ACTION_30);
+                }
+                else
+                {
+                    Player__ChangeAction(work, PLAYER_ACTION_WALK_SNOWBOARD);
+                    ChangePlayerSnowboardAction(work, PLAYERSNOWBOARD_ACTION_WALK);
+                }
+
+                work->objWork.displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            else if ((work->inputKeyPress & PAD_BUTTON_R) != 0 && (work->inputKeyDown & PAD_KEY_UP) != 0)
+            {
+                Player__Action_ExitHalfpipe(work);
+                work->actionJump(work);
+                Player__Action_TrickFinisherVertical(work);
+                return;
+            }
+            else if ((work->inputKeyPress & PAD_BUTTON_R) != 0)
+            {
+                Player__Action_ExitHalfpipe(work);
+                work->actionJump(work);
+                Player__Action_TrickFinisherHorizontal(work);
+                return;
+            }
+            else
+            {
+                work->trickCooldownTimer++;
+                if (work->trickCooldownTimer > PLAYER_HALFPIPE_COOLDOWN_MAX)
+                    work->trickCooldownTimer = PLAYER_HALFPIPE_COOLDOWN_MAX;
+
+                if ((work->playerFlag & PLAYER_FLAG_FINISHED_TRICK_COMBO) == 0)
+                {
+                    if (work->trickCooldownTimer > PLAYER_HALFPIPE_TRICK_WAIT
+                        || !((work->actionState >= PLAYER_ACTION_TRICK_FINISH_H_01 && work->actionState <= PLAYER_ACTION_TRICK_FINISH)
+                             || (work->actionState >= PLAYER_ACTION_TRICK_FINISH_H_SNOWBOARD_01 && work->actionState <= PLAYER_ACTION_TRICK_FINISH_SNOWBOARD)))
+                    {
+                        if (work->objWork.userWork != 0)
+                            Player__PerformTrick(work);
+                    }
+                }
+
+                if (work->objWork.move.y <= 0)
+                    work->objWork.dir.x = ObjRoopMove16(work->objWork.dir.x, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(2.8125));
+                else
+                    work->objWork.dir.x = ObjRoopMove16(work->objWork.dir.x, (work->playerFlag & PLAYER_FLAG_USER_FLAG) != 0 ? FLOAT_DEG_TO_IDX(270.0) : FLOAT_DEG_TO_IDX(90.0),
+                                                        FLOAT_DEG_TO_IDX(2.8125));
+            }
+
+            Player__Func_2020C00(work, depth);
+            work->objWork.moveFlag &= ~STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+            break;
+
+        case PLAYER_HALFPIPE_STEP_RISE:
+            work->objWork.dir.x = Math__Func_207B14C(FX_Div(MT_MATH_MIN(depth, PLAYER_HALFPIPE_DEPTH_MIN), PLAYER_HALFPIPE_DEPTH_MIN));
+            if ((work->playerFlag & PLAYER_FLAG_USER_FLAG) != 0)
+                work->objWork.dir.x = -work->objWork.dir.x;
+
+            Player__Func_2020C00(work, depth);
+
+            if (work->objWork.move.y <= 0)
+            {
+                if (MATH_ABS(work->objWork.groundVel) >= FLOAT_TO_FX32(0.03125))
+                {
+                    work->objWork.userTimer = PLAYER_HALFPIPE_STEP_DROP;
+                }
+                else
+                {
+                    work->objWork.userTimer = PLAYER_HALFPIPE_STEP_STOPPED;
+                    work->objWork.groundVel = 0;
+                }
+
+                PLAYER_HALFPIPE_SPEED(work) = work->objWork.groundVel;
+                work->playerFlag ^= PLAYER_FLAG_USER_FLAG;
+
+                fx32 reach                  = MT_MATH_MIN(MATH_ABS(work->objWork.groundVel), work->topSpeed_Boost);
+                PLAYER_HALFPIPE_DEPTH(work) = PLAYER_HALFPIPE_DEPTH_PER_SPEED * reach;
+            }
+
+            work->objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+            break;
+
+        case PLAYER_HALFPIPE_STEP_STOPPED:
+            if (work->objWork.groundVel != 0)
+            {
+                work->objWork.userTimer     = PLAYER_HALFPIPE_STEP_DROP;
+                PLAYER_HALFPIPE_DEPTH(work) = PLAYER_HALFPIPE_DEPTH_PER_SPEED * MATH_ABS(work->objWork.groundVel);
+            }
+
+            work->objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+            break;
+    }
+
+    if (PLAYER_HALFPIPE_DEPTH(work) != 0)
+    {
+        s16 percent;
+        if (depth >= PLAYER_HALFPIPE_DEPTH(work))
+            percent = FLOAT_TO_FX32(1.0);
+        else
+            percent = FX_Div(depth, PLAYER_HALFPIPE_DEPTH(work));
+
+        work->objWork.position.z = MTM_MATH_CLIP_3(mtLerpEx(percent, 0, PLAYER_HALFPIPE_DEPTH(work), 2) >> 2, 0, PLAYER_HALFPIPE_BULGE_MAX);
+
+        if ((work->playerFlag & PLAYER_FLAG_USER_FLAG) != 0)
+            work->objWork.position.z = -work->objWork.position.z;
+    }
+    else
+    {
+        work->objWork.position.z = 0;
+    }
+
+    work->objWork.move.z = work->objWork.position.z - work->objWork.prevPosition.z;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -3525,10 +3791,32 @@ _02020BE8:
 #endif
 }
 
+// Leans the player in the half pipe by where in the swing they are: towards one side in its upper half, the other in the
+// lower one, mirrored on the way up
 NONMATCH_FUNC void Player__Func_2020C00(Player *player, s32 a2)
 {
 #ifdef NON_MATCHING
+    if (PLAYER_HALFPIPE_DEPTH(player) < PLAYER_HALFPIPE_DEPTH_MIN)
+    {
+        player->objWork.dir.z = 0;
+        return;
+    }
 
+    fx32 half = PLAYER_HALFPIPE_DEPTH(player) >> 1;
+    if (a2 < half)
+    {
+        if (player->objWork.move.y < 0)
+            player->objWork.dir.z = mtLerp(FX_Div(a2, half), 0, -FLOAT_TO_FX32(1.0));
+        else
+            player->objWork.dir.z = mtLerp(FX_Div(a2, half), 0, FLOAT_TO_FX32(1.0));
+    }
+    else
+    {
+        if (player->objWork.move.y < 0)
+            player->objWork.dir.z = mtLerpEx2(FX_Div(a2 - half, half), -FLOAT_TO_FX32(1.0), 0, 1);
+        else
+            player->objWork.dir.z = mtLerpEx2(FX_Div(a2 - half, half), FLOAT_TO_FX32(1.0), 0, 1);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -3653,10 +3941,123 @@ _02020D7C:
 #endif
 }
 
+// The ground speed in the half pipe: the pad pushes it along, with less push the nearer it is to the top speed
 NONMATCH_FUNC void Player__Func_2020DB8(Player *player)
 {
 #ifdef NON_MATCHING
+    fx32 push     = player->acceleration >> 1;
+    fx32 brake    = player->deceleration >> 4;
+    fx32 topSpeed = player->topSpeed;
 
+    if ((player->playerFlag & PLAYER_FLAG_BOOST) != 0)
+        topSpeed = player->topSpeed_Boost;
+
+    if ((player->playerFlag & PLAYER_FLAG_SUPERBOOST) != 0)
+    {
+        push     = player->acceleration_SuperBoost >> 1;
+        brake    = player->deceleration_SuperBoost >> 4;
+        topSpeed = player->topSpeed_SuperBoost;
+    }
+
+    if (player->objWork.dir.z != 0)
+    {
+        fx32 slope = MultiplyFX(player->slopeTopSpeedAccel, SinFX(player->objWork.dir.z));
+        if (slope > 0)
+            topSpeed += slope;
+    }
+
+    fx32 near = 0;
+    if (MATH_ABS(player->objWork.groundVel) > player->spdThresholdJog)
+    {
+        near = FX_Div(MATH_ABS(player->objWork.groundVel) - player->spdThresholdJog, topSpeed - player->spdThresholdJog);
+        if (near > FLOAT_TO_FX32(1.0))
+            near = FLOAT_TO_FX32(1.0);
+
+        near = (near * FLOAT_TO_FX32(0.96875)) >> FX32_SHIFT;
+    }
+    push -= MultiplyFX(push, near);
+
+    if (player->activeTopSpeed >= topSpeed && MATH_ABS(player->objWork.groundVel) >= topSpeed)
+    {
+        if (player->activeTopSpeed > player->objWork.groundVel)
+            player->activeTopSpeed = MATH_ABS(player->objWork.groundVel);
+
+        topSpeed = player->activeTopSpeed;
+    }
+
+    if ((player->gimmickFlag & PLAYER_GIMMICK_SNOWBOARD) == 0)
+    {
+        if ((player->inputKeyDown & (PAD_KEY_RIGHT | PAD_KEY_LEFT)) != 0)
+        {
+            if ((player->inputKeyDown & PAD_KEY_RIGHT) != 0)
+            {
+                if (player->objWork.groundVel >= 0)
+                {
+                    player->objWork.groundVel = ObjSpdUpSet(player->objWork.groundVel, push, topSpeed);
+                    player->objWork.displayFlag &= ~DISPLAY_FLAG_FLIP_X;
+                }
+                else
+                {
+                    player->objWork.groundVel = ObjSpdDownSet(player->objWork.groundVel, brake);
+                    if (player->objWork.groundVel == 0)
+                        player->objWork.displayFlag &= ~DISPLAY_FLAG_FLIP_X;
+                }
+            }
+            else
+            {
+                if (player->objWork.groundVel <= 0)
+                {
+                    player->objWork.groundVel = ObjSpdUpSet(player->objWork.groundVel, -push, topSpeed);
+                    player->objWork.displayFlag |= DISPLAY_FLAG_FLIP_X;
+                }
+                else
+                {
+                    player->objWork.groundVel = ObjSpdDownSet(player->objWork.groundVel, brake);
+                    if (player->objWork.groundVel == 0)
+                        player->objWork.displayFlag |= DISPLAY_FLAG_FLIP_X;
+                }
+            }
+        }
+        else
+        {
+            player->boostTimer = 0;
+
+            player->objWork.velocity.x = MTM_MATH_CLIP_3(player->objWork.velocity.x, -topSpeed, topSpeed);
+            player->objWork.groundVel  = MTM_MATH_CLIP_3(player->objWork.groundVel, -topSpeed, topSpeed);
+
+            if (((player->objWork.dir.z + FLOAT_DEG_TO_IDX(45.0)) & 0xFF00) <= FLOAT_DEG_TO_IDX(90.0))
+                player->objWork.groundVel = ObjSpdDownSet(player->objWork.groundVel, brake);
+        }
+    }
+    else
+    {
+        if (push < FLOAT_TO_FX32(0.125))
+            push = FLOAT_TO_FX32(0.125);
+
+        if ((player->inputKeyDown & PAD_KEY_LEFT) != 0)
+        {
+            player->objWork.groundVel = ObjSpdDownSet(player->objWork.groundVel, brake);
+            if (player->objWork.groundVel < FLOAT_TO_FX32(4.0))
+                player->objWork.groundVel = FLOAT_TO_FX32(4.0);
+        }
+        else if ((player->inputKeyDown & PAD_KEY_RIGHT) != 0)
+        {
+            player->objWork.groundVel = ObjSpdUpSet(player->objWork.groundVel, push, topSpeed);
+        }
+        else
+        {
+            player->boostTimer = 0;
+
+            fx32 limit = (topSpeed >> 2) + (topSpeed >> 1);
+            if (player->objWork.groundVel < FLOAT_TO_FX32(6.0))
+                player->objWork.groundVel = ObjSpdUpSet(player->objWork.groundVel, (push >> 2) + (push >> 1), FLOAT_TO_FX32(6.0));
+            else if (player->objWork.groundVel > topSpeed)
+                player->objWork.groundVel = -ObjSpdUpSet(-player->objWork.groundVel, push, topSpeed);
+
+            if (player->objWork.velocity.x > limit)
+                player->objWork.velocity.x = limit;
+        }
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -4005,10 +4406,122 @@ void Player__Action_EnterTruck(Player *player, GameObjectTask *other)
     }
 }
 
+// Hauls the player into the mine truck: they hang from its side, swing round, fly over it and land aboard
 NONMATCH_FUNC void Player__State_EnterTruck(Player *work)
 {
 #ifdef NON_MATCHING
+    GameObjectTask *truck = work->gimmickObj;
 
+    VecFx32 offset;
+    offset.x = 0;
+    offset.y = 0;
+    offset.z = 0;
+
+    if (truck == NULL)
+    {
+        work->objWork.displayFlag &= ~(DISPLAY_FLAG_PAUSED | DISPLAY_FLAG_DISABLE_DRAW);
+        work->objWork.moveFlag &= ~(STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT);
+        work->actionJump(work);
+        return;
+    }
+
+    work->objWork.prevPosition = work->objWork.position;
+
+    switch (work->objWork.userWork)
+    {
+        case PLAYER_ENTERTRUCK_STEP_HANG:
+            work->objWork.userTimer -= FLOAT_TO_FX32(2.0);
+            if (work->objWork.userTimer < 0)
+            {
+                work->objWork.userWork++;
+                work->objWork.userTimer = NNS_G3dAnmObjGetNumFrame(work->objWork.obj_3d->ani.currentAnimObj[B3D_ANIM_JOINT_ANIM]) - 1;
+            }
+            Player__SetAnimFrame(work, work->objWork.userTimer);
+
+            offset.x = -FLOAT_TO_FX32(33.0);
+            offset.y = -FLOAT_TO_FX32(15.0);
+            break;
+
+        case PLAYER_ENTERTRUCK_STEP_SWING:
+            work->objWork.userTimer -= FLOAT_TO_FX32(2.0);
+            Player__SetAnimFrame(work, work->objWork.userTimer);
+
+            if (work->objWork.userTimer <= FLOAT_TO_FX32(50.0))
+            {
+                work->objWork.userWork++;
+                work->objWork.displayFlag |= DISPLAY_FLAG_DISABLE_DRAW;
+                work->objWork.userTimer = 0;
+            }
+            else
+            {
+                work->objWork.offset.x = (FLOAT_TO_FX32(80.0) - work->objWork.userTimer) >> 2;
+                if (work->objWork.offset.x < 0)
+                    work->objWork.offset.x = 0;
+
+                work->objWork.offset.y = (FLOAT_TO_FX32(80.0) - work->objWork.userTimer) >> 3;
+                if (work->objWork.offset.y < 0)
+                    work->objWork.offset.y = 0;
+            }
+
+            offset.x = -FLOAT_TO_FX32(33.0);
+            offset.y = -FLOAT_TO_FX32(15.0);
+            break;
+
+        case PLAYER_ENTERTRUCK_STEP_FLY:
+            work->objWork.userTimer++;
+            if (work->objWork.userTimer >= 16)
+            {
+                work->objWork.userWork++;
+                work->objWork.displayFlag &= ~(DISPLAY_FLAG_PAUSED | DISPLAY_FLAG_DISABLE_DRAW);
+                Player__ChangeAction(work, PLAYER_ACTION_IDLE);
+                work->objWork.displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+                work->objWork.userTimer = 0;
+
+                offset.x = FLOAT_TO_FX32(16.0);
+                offset.y = -FLOAT_TO_FX32(10.0);
+            }
+            else
+            {
+                offset.x = FLOAT_TO_FX32(3.0625) * work->objWork.userTimer - FLOAT_TO_FX32(33.0);
+                offset.y = -FLOAT_TO_FX32(15.0);
+            }
+            break;
+
+        case PLAYER_ENTERTRUCK_STEP_LAND:
+            work->objWork.userTimer++;
+            if (work->objWork.userTimer >= 18)
+            {
+                work->gimmickObj = NULL;
+                Player__Action_FollowParent(work, truck, FLOAT_TO_FX32(16.0), -FLOAT_TO_FX32(19.0), FLOAT_TO_FX32(0.0));
+
+                SetTaskState(&work->objWork, Player__State_TruckRide);
+                ObjRect__SetOnDefend(&work->colliders[0], Player__OnDefend_TruckRide);
+                work->objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+                work->playerFlag |= PLAYER_FLAG_USER_FLAG | PLAYER_FLAG_ALLOW_TRICKS | PLAYER_FLAG_FINISHED_TRICK_COMBO;
+                work->objWork.userFlag |= PLAYER_CHILDFLAG_FORCE_LAUNCH_ACTION;
+                work->objWork.displayFlag = (work->objWork.displayFlag | DISPLAY_FLAG_ROTATE_CAMERA_DIR) & ~DISPLAY_FLAG_FLIP_X;
+
+                offset.y = -FLOAT_TO_FX32(19.0);
+            }
+            else
+            {
+                offset.y = ((18 - work->objWork.userTimer) << 11) - FLOAT_TO_FX32(19.0);
+            }
+            offset.x = FLOAT_TO_FX32(16.0);
+            break;
+    }
+
+    MtxFx33 mtx;
+    MTX_RotZ33(&mtx, SinFX(truck->objWork.dir.z), CosFX(truck->objWork.dir.z));
+    MTX_MultVec33(&offset, &mtx, &offset);
+
+    work->objWork.position.x = truck->objWork.position.x + offset.x;
+    work->objWork.position.y = truck->objWork.position.y + offset.y;
+    work->objWork.dir.z      = truck->objWork.dir.z;
+
+    work->objWork.move.x = work->objWork.position.x - work->objWork.prevPosition.x;
+    work->objWork.move.y = work->objWork.position.y - work->objWork.prevPosition.y;
+    work->objWork.move.z = work->objWork.position.z - work->objWork.prevPosition.z;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, lr}

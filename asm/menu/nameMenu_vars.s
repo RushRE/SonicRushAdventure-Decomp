@@ -3,12 +3,12 @@
 
 	.rodata
 
-.public _021619E4
-_021619E4: // 0x021619E4
+.public NameMenu__firstPageOfTab
+NameMenu__firstPageOfTab: // 0x021619E4
     .word 0, 2, 4, 5, 6
 	
-.public _021619F8
-_021619F8: // 0x021619F8
+.public NameMenu__tabPositions
+NameMenu__tabPositions: // 0x021619F8
 	.hword 0x27, 0x2C
 	.hword 0x55, 0x2D
 	.hword 0x82, 0x2B
@@ -21,8 +21,8 @@ NameMenu__DrawPageVariantTable: // 0x02161A0C
 	.word NameMenu__DrawPageVariants_ENG, NameMenu__DrawPageVariants_ENG
 	.word 0, 0, 0
 
-.public _02161A28
-_02161A28: // 0x02161A28
+.public NameMenu__tabOfPage
+NameMenu__tabOfPage: // 0x02161A28
     .word 0, 0, 1, 1, 2, 3, 4
 	
 .public NameMenu__ChangePageVariantTable
@@ -47,15 +47,15 @@ _02161A84: // 0x02161A84
     .hword 0, 0, 0
 	
 .public _02161A8A
-_02161A8A: // 0x02161A84
+_02161A8A: // 0x02161A8A
     .hword 1, 1, 1, 1, 1
-	
-.public _02161A9E
-_02161A9E: // 0x02161A9E
-	.hword 2, 2, 2, 2, 2
 	
 .public _02161A94
 _02161A94: // 0x02161A94
+	.hword 2, 2, 2, 2, 2
+	
+.public _02161A9E
+_02161A9E: // 0x02161A9E
 	.hword 2, 2, 2, 2, 2, 3
 	
 .public _02161AAA

@@ -5,7 +5,7 @@
 #include <game/graphics/sprite.h>
 #include <game/graphics/background.h>
 #include <game/input/touchField.h>
-#include <game/graphics/unknown2056570.h>
+#include <game/graphics/tileCanvas.h>
 #include <game/text/fontWindow.h>
 #include <game/save/saveGame.h>
 #include <game/system/threadWorker.h>
@@ -21,25 +21,25 @@ typedef struct NameMenuWorker_
     s32 textPageID;
     BOOL isActive;
     BOOL applyName;
-    s32 field_14;
+    s32 isCursorVisible;
     s32 selectionTimer;
     SavePlayerName name;
     s32 nameLength;
     u16 cursorX;
     u16 cursorY;
-    s32 field_34;
+    s32 pressTimer;
     s32 menuSelection;
-    s32 field_3C[3];
-    s32 currentPageID;
+    s32 optionState[3];
+    s32 pageRepeatTimer;
     Background backgrounds[8];
     AnimatorSprite aniSprites[27];
     void (*state)(struct NameMenuWorker_ *work);
-    u32 field_D1C[5];
+    u32 tabTimer[5];
     TouchArea touchAreas[3];
     TouchField touchField;
     void *archiveDmni;
     FontWindow *fontWindowPtr;
-    Unknown2056570 field_DF8;
+    TileCanvas field_DF8;
     void *field_E28;
     Task *task;
     Thread thread;
@@ -84,9 +84,9 @@ BOOL NameMenu__Func_2160028(NameMenuWorker *work);
 BOOL NameMenu__Func_2160068(NameMenuWorker *work);
 void NameMenu__Func_21600A8(NameMenuWorker *work, u16 id, char16 character);
 void NameMenu__DrawCharacterCursor(NameMenuWorker *work);
-void NameMenu__InitName(NameMenuWorker *work);
-void NameMenu__Func_2160218(NameMenuWorker *work, s32 a2);
-void NameMenu__UpdateTextPage(NameMenuWorker *work, s32 page);
+void NameMenu__UpdateOptionStates(NameMenuWorker *work);
+u16 NameMenu__GetTabWobbleAngle(NameMenuWorker *work, u32 timer);
+void NameMenu__UpdateTextPage(NameMenuWorker *work, s32 tab);
 void NameMenu__SetTextPage(NameMenuWorker *work, s32 page);
 void NameMenu__SetCharacterSelection(NameMenuWorker *work, s32 x, s32 y);
 void NameMenu__SetMenuSelection(NameMenuWorker *work, s32 selectio);
@@ -94,16 +94,16 @@ void NameMenu__ChangePageVariant_JPN_Hiragana(NameMenuWorker *work, s32 a2);
 void NameMenu__ChangePageVariant_JPN_Katakana(NameMenuWorker *work, s32 a2);
 void NameMenu__ChangePageVariant_ENG_Lower(NameMenuWorker *work, s32 a2);
 void NameMenu__ChangePageVariant_ENG_Upper(NameMenuWorker *work, s32 a2);
-void NameMenu__SetUnknown(NameMenuWorker *work, s32 id, BOOL flag);
+void NameMenu__SetTabEffect(NameMenuWorker *work, s32 tab, BOOL enabled);
 BOOL NameMenu__DrawMenuInitial(NameMenuWorker *work);
-BOOL NameMenu__DrawPageSelectionsInitial(NameMenuWorker *work, s32 timer);
-BOOL NameMenu__DrawMenuOptionsInitial(NameMenuWorker *work, s32 timer);
+BOOL NameMenu__DrawPageSelectionsInitial(NameMenuWorker *work, u32 timer);
+BOOL NameMenu__DrawMenuOptionsInitial(NameMenuWorker *work, u32 timer);
 void NameMenu__DrawMenu(NameMenuWorker *work);
 void NameMenu__DrawPageVariants_JPN(NameMenuWorker *work);
 void NameMenu__DrawPageVariants_ENG(NameMenuWorker *work);
 void NameMenu__DrawPageSelections(NameMenuWorker *work);
 void NameMenu__DrawMenuOptions(NameMenuWorker *work);
-BOOL NameMenu__CheckPageChange(NameMenuWorker *work);
+s32 NameMenu__CheckPageChange(NameMenuWorker *work);
 BOOL NameMenu__GetCursorPositionFromTouch(NameMenuWorker *work, fx16 *x, fx16 *y);
 s32 NameMenu__GetMenuSelectionFromTouch(NameMenuWorker *work);
 void NameMenu__SetupBlending(NameMenuWorker *work, u16 alpha);

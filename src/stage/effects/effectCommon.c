@@ -86,9 +86,16 @@
 // VARIABLES
 // --------------------
 
+#ifdef NON_MATCHING
+struct EffectTaskStaticVars EffectTask__sVars;
+#endif
 // const u8 _0210EA44[2] = {61, 33};
 // const u16 EffectButtonPrompt_animIDs[2] = {1, 0};
+#ifdef NON_MATCHING
+const u8 _0210EA44[2] = { 61, 33 };
+#else
 NOT_DECOMPILED const u8 _0210EA44[2];
+#endif
 
 // force string alignment when matching
 // (it's likely stripped functions/variables caused the order to change)

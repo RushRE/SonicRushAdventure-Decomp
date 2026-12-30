@@ -24,32 +24,31 @@ NOT_DECOMPILED void SailJetRaceProgressMarkerHUD__Create(BOOL isRival, BOOL isRi
 
 NOT_DECOMPILED void EffectUnknown2161638__Create(StageTask *player);
 NOT_DECOMPILED void EffectUnknown21614E4__Create(StageTask *player);
-NOT_DECOMPILED void EffectUnknown21615C8__Create(void);
-NOT_DECOMPILED void EffectUnknown2161544__Create(void);
-NOT_DECOMPILED void EffectUnknown21615C8__Create(void);
-NOT_DECOMPILED void EffectSailSmoke__Create(void);
+NOT_DECOMPILED void EffectUnknown21615C8__Create(s32 a1);
+NOT_DECOMPILED void EffectUnknown2161544__Create(StageTask *player, VecFx32 *position);
+NOT_DECOMPILED StageTask *EffectSailSmoke__Create(VecFx32 *position);
 NOT_DECOMPILED StageTask *EffectSailSubmarineWater__Create(StageTask *player);
-NOT_DECOMPILED void EffectSailWaterSplash__Create(void);
-NOT_DECOMPILED void EffectSailWaterSprayBack__Create(StageTask *player);
+NOT_DECOMPILED StageTask *EffectSailWaterSplash__Create(VecFx32 *position);
+NOT_DECOMPILED StageTask *EffectSailWaterSprayBack__Create(StageTask *player);
 NOT_DECOMPILED void EffectSailWaterSprayFront__Create(StageTask *player);
 NOT_DECOMPILED void EffectSailBoost02__Create(StageTask *player);
-NOT_DECOMPILED void EffectSailTrick2__Create(void);
-NOT_DECOMPILED void EffectSailTrick4__Create(void);
+NOT_DECOMPILED void EffectSailTrick2__Create(StageTask *player, u16 trick);
+NOT_DECOMPILED void EffectSailTrick4__Create(StageTask *player);
 NOT_DECOMPILED void EffectSailFlash__CreateFromJohnny(StageTask *player);
 NOT_DECOMPILED void SailPlayerWeaponTorpedo__Create(StageTask *player);
 NOT_DECOMPILED void EffectEffectSailBullet2__Create(StageTask *player, fx32 a2);
-NOT_DECOMPILED void SailPlayerWeaponFlame__Create(void);
+NOT_DECOMPILED void SailPlayerWeaponFlame__Create(StageTask *player, VecFx32 *from, VecFx32 *to);
 NOT_DECOMPILED void EffectSailWater09__Create(StageTask *player);
 NOT_DECOMPILED void EffectSailBoost__Create(StageTask *player);
-NOT_DECOMPILED void EffectSailBazooka__Create(void);
+NOT_DECOMPILED void EffectSailBazooka__Create(VecFx32 *position, BOOL right);
 NOT_DECOMPILED void EffectSailHit__Create(VecFx32 *position);
-NOT_DECOMPILED void EffectSailWaterSplash2__Create(void);
-NOT_DECOMPILED void EffectSailShell__Create(void);
-NOT_DECOMPILED void SailPlayerWeaponFlame__Func_2162400(void);
-NOT_DECOMPILED void EffectSailFlash2__Create(void);
-NOT_DECOMPILED void SailPlayerWeaponBullet__Create(void);
-NOT_DECOMPILED void EffectSailBomb2__Create(void);
-NOT_DECOMPILED void EffectSailCircle__Create(void);
+NOT_DECOMPILED void EffectSailWaterSplash2__Create(StageTask *player);
+NOT_DECOMPILED void EffectSailShell__Create(StageTask *player, VecFx32 *position, VecFx32 *target);
+NOT_DECOMPILED void SailPlayerWeaponFlame__Func_2162400(VecFx32 *from, VecFx32 *direction, VecFx32 *target);
+NOT_DECOMPILED void EffectSailFlash2__Create(VecFx32 *position, BOOL right, s32 type);
+NOT_DECOMPILED StageTask *SailPlayerWeaponBullet__Create(StageTask *player, VecFx32 *from, VecFx32 *to);
+NOT_DECOMPILED void EffectSailBomb2__Create(VecFx32 *position);
+NOT_DECOMPILED void EffectSailCircle__Create(StageTask *player);
 
 NOT_DECOMPILED void SailUnknown2180190__Create(StageTask *player);
 
@@ -152,6 +151,20 @@ static const char *aSbSubmarineNsb_1 = "sb_submarine.nsbmd";
 // --------------------
 // FUNCTIONS
 // --------------------
+
+// The length of (x, z), roughly: 0.96 of the longer side and 0.4 of the shorter.
+RUSH_INLINE fx32 SailPlayer__GetRoughLength(fx32 x, fx32 z)
+{
+    if (x < 0)
+        x = -x;
+    if (z < 0)
+        z = -z;
+
+    if (x > z)
+        return MultiplyFX(x, 0xF5E) + MultiplyFX(z, 0x65D);
+    else
+        return MultiplyFX(z, 0xF5E) + MultiplyFX(x, 0x65D);
+}
 
 StageTask *SailPlayer__Create(u16 shipType, BOOL isRival)
 {
@@ -758,10 +771,77 @@ void SailPlayer__State_BeginVoyage(StageTask *work)
     }
 }
 
+// Ends the race for the player: stops what the ship was doing, turns it along the voyage and lets it coast to the goal.
 NONMATCH_FUNC void SailPlayer__Action_ReachedGoal(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(player, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
 
+    if (player->state == SailPlayer__State_ReachedGoal || (manager->flags & SAILMANAGER_FLAG_8) != 0)
+        return;
+
+    if (manager->isRivalRace != FALSE)
+    {
+        manager->nextEvent = (manager->flags & SAILMANAGER_FLAG_100000) != 0 ? 0 : 3;
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_YARU);
+    }
+
+    if (manager->missionType == MISSION_TYPE_REACH_GOAL)
+        gameState.clearedMission = TRUE;
+
+    SailPlayer__ReachedGoal(player);
+    player->dir.y = SailVoyageManager__GetVoyageAngle() + FLOAT_DEG_TO_IDX(180.0);
+
+    player->userFlag |= SAILPLAYER_FLAG_8;
+    if (worker->touchPos.x < HW_LCD_WIDTH / 2)
+        player->userFlag |= SAILPLAYER_FLAG_800;
+
+    player->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+
+    switch (worker->shipType)
+    {
+        case SHIP_JET:
+            player->userFlag &= ~SAILPLAYER_FLAG_80;
+            if ((player->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) == 0 && worker->action != SAILPLAYER_ACTION_9 && worker->action != SAILPLAYER_ACTION_8)
+            {
+                SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_8);
+                player->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SHIP_HOVER:
+            player->userFlag &= ~SAILPLAYER_FLAG_80;
+            if (worker->action != SAILPLAYER_ACTION_0)
+                SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+
+            player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            break;
+
+        case SHIP_BOAT:
+            SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+            player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            break;
+    }
+
+    player->userTimer = 0;
+    player->userWork  = 0;
+    player->state     = SailPlayer__State_ReachedGoal;
+    worker->field_1C8 = 0x100;
+
+    SailClearedEvent__Create();
+
+    if (!worker->isRival && (manager->flags & SAILMANAGER_FLAG_4000) == 0)
+        SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_GOAL, NULL);
+
+    if (worker->shipType == SHIP_SUBMARINE)
+        SailAudio__PlaySpatialSequence(worker->sndHandles[1], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DRIFT_SUB, NULL);
+    else if (worker->shipType == SHIP_JET)
+        SailAudio__PlaySpatialSequence(worker->sndHandles[1], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DRIFT, NULL);
+    else
+        SailAudio__PlaySpatialSequence(worker->sndHandles[1], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DRIFT2, NULL);
+
+    NNS_SndPlayerMoveVolume(worker->sndHandles[1], 127, 60);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -908,10 +988,152 @@ _02159B84:
 #endif
 }
 
+// The coast after the goal: the ship slows (or speeds) to its finishing pace, drifts around to a stop, and then the
+// screen fades and the ship takes its pose.
 NONMATCH_FUNC void SailPlayer__State_ReachedGoal(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(work, SailPlayer);
+    SailVoyageManager *voyageManager = SailManager__GetWork()->voyageManager;
+    SailManager *manager = SailManager__GetWork();
 
+    if (voyageManager->segmentPos >= FLOAT_TO_FX32(48.0))
+    {
+        worker->speed = ObjSpdDownSet(worker->speed, FLOAT_TO_FX32(0.01708984375));
+        if (worker->shipType == SHIP_SUBMARINE)
+            worker->speed = ObjSpdDownSet(worker->speed, FLOAT_TO_FX32(0.0341796875));
+    }
+    else
+    {
+        worker->speed = ObjSpdUpSet(worker->speed, FLOAT_TO_FX32(0.0087890625), FLOAT_TO_FX32(1.25));
+    }
+
+    // userTimer counts the frames of the drift, userWork is its speed
+    if ((manager->flags & SAILMANAGER_FLAG_40) == 0 && work->userTimer != 0)
+    {
+        work->userWork   = ObjSpdUpSet(work->userWork, FLOAT_TO_FX32(0.0087890625), FLOAT_TO_FX32(1.25));
+        work->velocity.x = MultiplyFX((fx32)work->userWork, SinFX((s32)(u16)work->dir.y));
+        work->velocity.z = MultiplyFX((fx32)work->userWork, CosFX((s32)(u16)work->dir.y));
+
+        if (manager->nextEvent == 0)
+        {
+            if (worker->shipType == SHIP_JET || worker->shipType == SHIP_HOVER)
+            {
+                if ((work->userTimer << 9) > 0x2800 && (work->userTimer << 9) < 0x4800)
+                    work->userWork = ObjSpdDownSet(work->userWork, FLOAT_TO_FX32(0.015625));
+
+                if ((work->userTimer << 9) < FLOAT_DEG_TO_IDX(180.0))
+                {
+                    if ((work->userFlag & SAILPLAYER_FLAG_800) != 0)
+                        work->dir.y -= FLOAT_DEG_TO_IDX(2.8125);
+                    else
+                        work->dir.y += FLOAT_DEG_TO_IDX(2.8125);
+                }
+            }
+            else
+            {
+                work->dir.y += 0xA0;
+                if (worker->shipType == SHIP_BOAT)
+                    work->userWork = 0;
+            }
+        }
+
+        work->userTimer++;
+    }
+
+    if (worker->shipType == SHIP_JET || worker->shipType == SHIP_HOVER)
+    {
+        if ((manager->flags & (SAILMANAGER_FLAG_20 | SAILMANAGER_FLAG_40 | SAILMANAGER_FLAG_4000)) != 0 && worker->speed != 0)
+        {
+            SailCamera *camera = manager->camera;
+
+            camera->trackY1 = ObjShiftSet(camera->trackY1, FLOAT_TO_FX32(0.0), 1, FLOAT_TO_FX32(0.3125), FLOAT_TO_FX32(0.0));
+            camera->trackY2 = ObjShiftSet(camera->trackY2, -FLOAT_TO_FX32(1.5), 1, FLOAT_TO_FX32(0.3125), FLOAT_TO_FX32(0.0));
+        }
+
+        if ((work->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) != 0)
+        {
+            if (SailPlayer__CheckInWater(work))
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_9);
+                work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+        }
+        else
+        {
+            switch (worker->action)
+            {
+                case SAILPLAYER_ACTION_8:
+                    if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+                    {
+                        SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_9);
+                        work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+                    }
+                    break;
+
+                case SAILPLAYER_ACTION_10:
+                    if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+                    {
+                        SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_0);
+                        work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+                    }
+                    break;
+            }
+        }
+    }
+
+    if (worker->field_1CC != 0)
+    {
+        worker->field_1CC = ObjSpdDownSet(worker->field_1CC, FLOAT_TO_FX32(0.125));
+        work->dir.z       = worker->field_1CC;
+        if (worker->shipType == SHIP_HOVER)
+            work->dir.z = (s16)work->dir.z >> 2;
+    }
+
+    SailObject_ApplyRotation(work);
+
+    if ((manager->flags & SAILMANAGER_FLAG_10) != 0)
+    {
+        worker->seaAngle2 = 0;
+        worker->field_1C8 = 0;
+    }
+
+    if ((manager->flags & SAILMANAGER_FLAG_1) != 0 || worker->speed != 0 || work->userTimer != 0)
+        return;
+
+    worker->field_1C8 = (s16)worker->field_1C8 * 2;
+    SailRetireEvent__CreateFadeOut();
+    work->userTimer = 1;
+
+    if ((manager->flags & SAILMANAGER_FLAG_20) != 0)
+    {
+        worker->seaAngle2 = 0;
+        worker->field_1C8 = 0;
+    }
+
+    NNS_SndPlayerMoveVolume(worker->sndHandles[1], 0, 60);
+
+    work->userFlag |= SAILPLAYER_FLAG_10;
+    if (manager->nextEvent == 0)
+        work->userFlag |= SAILPLAYER_FLAG_1000;
+
+    switch (worker->shipType)
+    {
+        case SHIP_JET:
+        case SHIP_HOVER:
+            SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_10);
+            work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            break;
+
+        case SHIP_BOAT:
+            EffectSailWaterSprayBack__Create(work);
+            if ((work->userFlag & SAILPLAYER_FLAG_1000) == 0)
+            {
+                StageTask *effect      = EffectSailWaterSprayBack__Create(work);
+                effect->parentOffset.x = -effect->parentOffset.x;
+            }
+            break;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1185,10 +1407,29 @@ _02159F5C:
 #endif
 }
 
+// What a dash panel does to the player: a burst of speed, for `timer` frames.
 NONMATCH_FUNC void SailPlayer__Gimmick_DashPanel(StageTask *player, s16 a2, s16 timer)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->userFlag |= SAILPLAYER_FLAG_80;
+
+    if ((player->userFlag & SAILPLAYER_FLAG_BOOST) == 0 && worker->field_1E6 == 0)
+        EffectUnknown2161638__Create(player);
+
+    if (worker->speed < FLOAT_TO_FX32(1.75))
+        worker->speed = FLOAT_TO_FX32(1.75);
+
+    worker->field_1E6      = a2;
+    worker->dashPanelTimer = timer;
+    ShakeScreen(SCREENSHAKE_MEDIUM_MIDDLE);
+
+    if (!worker->isRival)
+    {
+        SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BREAK);
+        SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BOOST_END, NULL);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1378,10 +1619,34 @@ void SailPlayer__Action_StopBoost(StageTask *player)
     }
 }
 
+// Starts a spin of the hovercraft, to the side the stylus moved.
 NONMATCH_FUNC void SailPlayer__Action_215A350(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    if ((player->userFlag & SAILPLAYER_FLAG_BOOST) != 0 || worker->action >= SAILPLAYER_ACTION_16 || (player->userFlag & SAILPLAYER_FLAG_400) != 0)
+        return;
+
+    player->userFlag &= ~SAILPLAYER_FLAG_IS_HURT;
+    SailAudio__PlaySpatialSequence(NULL, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_SPIN_OUT, NULL);
+
+    if (worker->touchOn.x - worker->touchPrev.x > 8)
+    {
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_16);
+        EffectSailTrick4__Create(player);
+    }
+    else
+    {
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_17);
+        EffectSailTrick4__Create(player);
+    }
+
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userFlag |= SAILPLAYER_FLAG_400;
+    worker->colliders[1].flags |= SAILCOLLIDER_FLAG_2000;
+    SailPlayer__ColliderFunc(player, 2);
+    worker->field_1F8 = 13;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1455,10 +1720,31 @@ void SailPlayer__Func_215A41C(StageTask *player)
     }
 }
 
+// Puts the jet ski or the hovercraft back in its normal ride.
 NONMATCH_FUNC void SailPlayer__Action_RecoverJetHover(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->state = SailPlayer__State_RecoverJetHover;
+
+    if ((player->userFlag & SAILPLAYER_FLAG_400) != 0)
+        return;
+
+    if (TOUCH_HAS_ON(worker->touchFlags) || (player->userFlag & SAILPLAYER_FLAG_BOOST) != 0 || worker->speed == 0)
+    {
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+    }
+    else if (SailManager__GetShipType() == SHIP_HOVER)
+    {
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+    }
+    else
+    {
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_9);
+    }
+
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -1504,10 +1790,83 @@ _0215A4D4:
 #endif
 }
 
+// The normal ride: picks the animation from what the player does, and ends a spin when its time is up.
 NONMATCH_FUNC void SailPlayer__State_RecoverJetHover(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    switch (worker->action)
+    {
+        case SAILPLAYER_ACTION_0:
+            if ((!TOUCH_HAS_ON(worker->touchFlags) && (work->userFlag & SAILPLAYER_FLAG_BOOST) == 0 && worker->speed != 0)
+                || (work->moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_LWALL) != 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_8);
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SAILPLAYER_ACTION_8:
+            if ((TOUCH_HAS_ON(worker->touchFlags) || (work->userFlag & SAILPLAYER_FLAG_BOOST) != 0 || worker->speed == 0)
+                && (work->moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_LWALL) == 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_10);
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            else if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_9);
+                work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SAILPLAYER_ACTION_9:
+            if ((TOUCH_HAS_ON(worker->touchFlags) || (work->userFlag & SAILPLAYER_FLAG_BOOST) != 0 || worker->speed == 0)
+                && (work->moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_LWALL) == 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_10);
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SAILPLAYER_ACTION_10:
+            if (!TOUCH_HAS_ON(worker->touchFlags) && (work->userFlag & SAILPLAYER_FLAG_BOOST) == 0 && worker->speed != 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_8);
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            else if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_0);
+                work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SAILPLAYER_ACTION_16:
+        case SAILPLAYER_ACTION_17:
+            // field_1F8 is what is left of the spin, read as signed
+            worker->field_1F8 = (s16)worker->field_1F8 - 1;
+            if ((s16)worker->field_1F8 == 0)
+                SailPlayer__Func_215A41C(work);
+
+            if ((s16)worker->field_1F8 <= 0)
+            {
+                worker->field_1F8 = 0;
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+                if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+                {
+                    SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_0);
+                    work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+                }
+            }
+            break;
+    }
+
+    SailPlayer__Func_215BFEC(work);
+    SailPlayer__CheckInWater(work);
+    SailObject_ApplyRotation(work);
+    work->moveFlag &= ~STAGE_TASK_MOVE_FLAG_TOUCHING_LWALL;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1683,10 +2042,34 @@ _0215A720:
 #endif
 }
 
+// Sends the ship off a jump ramp.
 NONMATCH_FUNC void SailPlayer__Gimmick_JumpRamp(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->state = SailPlayer__State_JumpRamp;
+    player->userFlag &= ~SAILPLAYER_FLAG_IS_HURT;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_1);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    worker->field_1D8 = 0;
+    player->userFlag |= SAILPLAYER_FLAG_8000;
+    player->moveFlag = (player->moveFlag | STAGE_TASK_MOVE_FLAG_IS_FALLING) & ~STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+    player->velocity.y = -FLOAT_TO_FX32(0.21875);
+    worker->speed      = FLOAT_TO_FX32(1.375);
+
+    SailPlayer__Func_215BD3C(player);
+    SailPlayer__Func_215BD3C(player);
+    SailPlayer__Func_215BD3C(player);
+    SailPlayer__Func_215BD3C(player);
+
+    player->userTimer = 0;
+
+    if (!worker->isRival)
+    {
+        SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BREAK);
+        SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_SKI_JUMP, NULL);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1742,10 +2125,79 @@ NONMATCH_FUNC void SailPlayer__Gimmick_JumpRamp(StageTask *player)
 #endif
 }
 
+// The jump: the spray as it leaves, the trick the player asks for, and the landing.
 NONMATCH_FUNC void SailPlayer__State_JumpRamp(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    work->userTimer++;
+    if ((work->userTimer & 3) != 0 && work->userTimer < 10)
+    {
+        SailPlayer__Func_215BD3C(work);
+        SailPlayer__Func_215BD3C(work);
+    }
+
+    // field_1D8 is the trick that was asked for, from 1; 0 is none
+    if (worker->field_1D8 != 0)
+    {
+        SailPlayer__ChangeAction(work, (u16)(worker->field_1D8 + SAILPLAYER_ACTION_10));
+        work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+        work->userFlag |= SAILPLAYER_FLAG_4;
+        SailPlayer__ColliderFunc(work, 3);
+
+        worker->colliders[2].hitCheck.box.size.z = 0;
+        worker->colliders[2].hitCheck.box.size.y = 0;
+
+        if (worker->action == SAILPLAYER_ACTION_12)
+            worker->colliders[2].hitCheck.box.size.z = FLOAT_TO_FX32(0.5);
+        if (worker->action == SAILPLAYER_ACTION_11)
+            worker->colliders[2].hitCheck.box.size.y = FLOAT_TO_FX32(0.5);
+
+        if ((ObjDispRand() & 1) != 0)
+        {
+            if (!worker->isRival)
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_YAHOO);
+        }
+        else
+        {
+            if (!worker->isRival)
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_YEA);
+        }
+
+        if (worker->maxBoostTimer == 0)
+            SailAudio__PlaySpatialSequence(NULL, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_TRICK_SUC1, NULL);
+        else
+            SailAudio__PlaySpatialSequence(NULL, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_TRICK_SUC2, NULL);
+
+        EffectSailTrick2__Create(work, (u16)(worker->field_1D8 - 1));
+        worker->field_1D8 = 0;
+    }
+
+    switch (worker->action)
+    {
+        case SAILPLAYER_ACTION_1:
+            if (work->velocity.y > -FLOAT_TO_FX32(0.015625))
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_2);
+                work->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+
+        case SAILPLAYER_ACTION_2:
+            if ((work->displayFlag & DISPLAY_FLAG_DID_FINISH) != 0)
+            {
+                SailPlayer__ChangeAction(work, SAILPLAYER_ACTION_3);
+                work->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+            }
+            break;
+    }
+
+    SailPlayer__Func_215BFEC(work);
+    SailObject_ApplyRotation(work);
+
+    if (SailPlayer__CheckInWater(work))
+        SailPlayer__Action_RecoverJetHover(work);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1900,10 +2352,42 @@ _0215AA08:
 #endif
 }
 
+// Whether the ship is on the water. A falling ship that reaches the sea lands here, with a splash.
 NONMATCH_FUNC BOOL SailPlayer__CheckInWater(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    if ((player->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) == 0)
+        return TRUE;
+
+    if (player->velocity.y > 0)
+    {
+        fx32 surface = GetSailSeaSurfacePosition(&player->position);
+
+        if (player->position.y > surface)
+        {
+            player->moveFlag = (player->moveFlag & ~STAGE_TASK_MOVE_FLAG_IS_FALLING) | STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR;
+            EffectSailWaterSplash2__Create(player);
+
+            // how deep it sinks and bobs back
+            worker->dword1D4 = worker->field_1D0 = player->velocity.y << 1;
+            player->velocity.y                   = 0;
+
+            if (!worker->isRival)
+                SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_LAND_WATER, NULL);
+
+            if (!worker->isRival && TOUCH_HAS_ON(worker->touchFlags))
+            {
+                SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ACCEL);
+                SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ACCEL, NULL);
+            }
+
+            return TRUE;
+        }
+    }
+
+    return FALSE;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1966,10 +2450,47 @@ _0215AB08:
 #endif
 }
 
+// The ship against something solid: it can't go on past the side of the other thing, so its speed is cut down to how
+// far into it it is, the further off its middle the less.
 NONMATCH_FUNC void SailPlayer__Func_215AB10(SailColliderWork *rect1, SailColliderWork *rect2)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker               = GetStageTaskWorker(rect1->stageTask, SailPlayer);
+    SailObject *other                = GetStageTaskWorker(rect2->stageTask, SailObject);
+    SailVoyageManager *voyageManager = SailManager__GetWork()->voyageManager;
 
+    if ((rect1->stageTask->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) != 0)
+        return;
+
+    rect1->stageTask->moveFlag |= STAGE_TASK_MOVE_FLAG_TOUCHING_LWALL;
+
+    fx32 distance = other->voyagePosition.z - voyageManager->voyagePos;
+    if (distance < 0)
+        distance = -distance;
+
+    fx32 width  = rect2->hitCheck.box.size.x + rect1->hitCheck.box.size.x;
+    u16 angle   = -voyageManager->angle;
+    fx32 reach  = width - 0x100;
+
+    MtxFx33 mtx;
+    MTX_RotY33(&mtx, SinFX((s32)angle), CosFX((s32)angle));
+
+    VecFx32 pos1, pos2;
+    MTX_MultVec33(&rect1->stageTask->position, &mtx, &pos1);
+    MTX_MultVec33(&rect2->stageTask->position, &mtx, &pos2);
+
+    fx32 across = pos1.x - pos2.x;
+    if (across < 0)
+        across = -across;
+
+    u16 slant = FX_Div(across, rect2->hitCheck.box.size.x + rect1->hitCheck.box.size.x) << 2;
+
+    fx32 limit = distance - MultiplyFX(reach, CosFX((s32)slant));
+    if (limit > 0)
+        limit = 0;
+
+    if (worker->speed > limit)
+        worker->speed = limit;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, lr}
@@ -2211,10 +2732,48 @@ void SailPlayer__State_HurtJetHover2(StageTask *work)
     }
 }
 
+// The jet ski or the hovercraft has no health left.
 NONMATCH_FUNC void SailPlayer__Action_RetireJetHover(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(player, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
 
+    if ((manager->flags & SAILMANAGER_FLAG_8) != 0)
+        return;
+
+    SailPlayer__ReachedGoal(player);
+    player->state = SailPlayer__State_RetireJetHover;
+
+    if (SailManager__GetShipType() == SHIP_HOVER)
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+    else
+        SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_15);
+
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    worker->speed = 0;
+
+    if (player->velocity.y < 0)
+        player->velocity.y = 0;
+
+    player->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    player->userTimer = 0;
+
+    if ((manager->flags & SAILMANAGER_FLAG_10000000) == 0)
+        EffectUnknown21615C8__Create(8);
+
+    SailRetireEvent__CreateFailText();
+
+    if (!worker->isRival)
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_OWA);
+
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE, NULL);
+
+    if (worker->shipType == SHIP_HOVER)
+        SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RETIRE_H, NULL);
+    else
+        SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RETIRE, NULL);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -2290,10 +2849,27 @@ _0215B0D0:
 #endif
 }
 
+// The wreck comes to rest, smoking.
 NONMATCH_FUNC void SailPlayer__State_RetireJetHover(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    if (worker->field_1CC != 0)
+    {
+        worker->field_1CC = ObjSpdDownSet(worker->field_1CC, FLOAT_TO_FX32(0.125));
+        work->dir.z       = worker->field_1CC;
+        if (worker->shipType == SHIP_HOVER)
+            work->dir.z = (s16)work->dir.z >> 2;
+    }
+
+    SailPlayer__CheckInWater(work);
+
+    work->userTimer++;
+    if ((work->userTimer & 1) == 0)
+        SailPlayer__Func_215BAF0(work);
+
+    SailObject_ApplyRotation(work);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -2333,10 +2909,23 @@ _0215B14C:
 #endif
 }
 
+// The rival got to the goal first: the player's race is lost.
 NONMATCH_FUNC void SailPlayer__Action_RivalReachedGoal(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailManager *manager = SailManager__GetWork();
 
+    if ((manager->flags & SAILMANAGER_FLAG_8) != 0)
+        return;
+
+    SailPlayer__ReachedGoal(player);
+    player->state = SailPlayer__State_RivalReachedGoal;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_15);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    player->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    player->userTimer = 0;
+    SailRetireEvent__CreateFailText();
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2370,10 +2959,22 @@ NONMATCH_FUNC void SailPlayer__Action_RivalReachedGoal(StageTask *player)
 #endif
 }
 
+// The player's ship after the race was lost.
 NONMATCH_FUNC void SailPlayer__State_RivalReachedGoal(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    if (worker->field_1CC != 0)
+    {
+        worker->field_1CC = ObjSpdDownSet(worker->field_1CC, FLOAT_TO_FX32(0.125));
+        work->dir.z       = worker->field_1CC;
+        if (worker->shipType == SHIP_HOVER)
+            work->dir.z = (s16)work->dir.z >> 2;
+    }
+
+    SailPlayer__CheckInWater(work);
+    SailObject_ApplyRotation(work);
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -2418,10 +3019,52 @@ void SailPlayer__State_RecoverBoat(StageTask *work)
     SailObject_ApplyRotation(work);
 }
 
+// Something hit the sailboat: a little damage, a lot, or the last of its health.
 NONMATCH_FUNC void SailPlayer__OnDefend_Boat(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    SailColliderWork *colliderPlayer = rect2->userData;
+    SailColliderWork *colliderOther  = rect1->userData;
+    SailManager *manager             = SailManager__GetWork();
 
+    SailPlayer *playerWorker = NULL;
+    if (colliderPlayer->stageTask->objType == SAILSTAGE_OBJ_TYPE_PLAYER)
+        playerWorker = GetStageTaskWorker(colliderPlayer->stageTask, SailPlayer);
+
+    colliderPlayer->stageTask->hitstopTimer = FLOAT_TO_FX32(4.0);
+    colliderOther->stageTask->hitstopTimer  = FLOAT_TO_FX32(4.0);
+    colliderPlayer->stageTask->shakeTimer   = FLOAT_TO_FX32(4.0);
+    colliderOther->stageTask->shakeTimer    = FLOAT_TO_FX32(4.0);
+
+    VecFx32 hitPos, offset;
+    VEC_Add(&colliderPlayer->stageTask->position, &colliderOther->stageTask->position, &hitPos);
+    SailObject_GetCollisionOffset(colliderPlayer->stageTask, &offset);
+    VEC_Subtract(&hitPos, &offset, &hitPos);
+    hitPos.x >>= 1;
+    hitPos.y >>= 1;
+    hitPos.z >>= 1;
+    EffectSailHit__Create(&hitPos);
+
+    if ((manager->flags & SAILMANAGER_FLAG_200) == 0)
+        SailPlayer__RemoveHealth(colliderPlayer->stageTask, colliderOther->atkPower);
+
+    if (SailPlayer__HasRetired(colliderPlayer->stageTask))
+    {
+        EffectUnknown2161544__Create(colliderPlayer->stageTask, &hitPos);
+        ShakeScreen(SCREENSHAKE_BIG_MIDDLE);
+        SailPlayer__Action_RetireBoat(colliderPlayer->stageTask);
+    }
+    else if (playerWorker != NULL && playerWorker->healthChange > FLOAT_TO_FX32(100.0))
+    {
+        EffectUnknown2161544__Create(colliderPlayer->stageTask, &hitPos);
+        ShakeScreen(SCREENSHAKE_BIG_MIDDLE);
+        SailPlayer__Action_BigHurtBoat(colliderPlayer->stageTask);
+    }
+    else
+    {
+        ShakeScreen(SCREENSHAKE_SMALL_MIDDLE);
+        SailPlayer__Action_SmallHurtBoat(colliderPlayer->stageTask);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -2514,10 +3157,37 @@ _0215B388:
 #endif
 }
 
+// A small hit on the sailboat.
 NONMATCH_FUNC void SailPlayer__Action_SmallHurtBoat(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->state             = SailPlayer__State_HurtBoat;
+    worker->scoreComboCurrent = 0;
+    worker->action            = SAILPLAYER_ACTION_INVALID;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_1);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userTimer = 32;
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE_S, NULL);
+
+    switch (ObjDispRandRepeat(4))
+    {
+        case 0:
+            SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_OWA);
+            break;
+
+        case 1:
+            if (SaveGame__BlazeUnlocked())
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BL_UH);
+            else
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_T_WA);
+            break;
+
+        default:
+            SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_T_WA);
+            break;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2577,10 +3247,26 @@ _0215B458:
 #endif
 }
 
+// A hit on the sailboat that leaves it unable to be hit again for a while.
 NONMATCH_FUNC void SailPlayer__Action_BigHurtBoat(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->state             = SailPlayer__State_HurtBoat;
+    worker->scoreComboCurrent = 0;
+    worker->blinkTimer        = 64;
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    SailPlayer__ColliderFunc(player, 1);
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_2);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userTimer = 32;
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE_L, NULL);
+
+    if (SaveGame__BlazeUnlocked())
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ALL_UWA);
+    else
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ALL_UWA2);
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2625,10 +3311,18 @@ _0215B4FC:
 #endif
 }
 
+// The sailboat reels from a hit.
 NONMATCH_FUNC void SailPlayer__State_HurtBoat(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailObject_ApplyRotation(work);
 
+    work->userTimer--;
+    if (work->userTimer == 0)
+    {
+        work->userFlag &= ~SAILPLAYER_FLAG_IS_HURT;
+        SailPlayer__Action_RecoverBoat(work);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2649,10 +3343,38 @@ NONMATCH_FUNC void SailPlayer__State_HurtBoat(StageTask *work)
 #endif
 }
 
+// The sailboat has no health left.
 NONMATCH_FUNC void SailPlayer__Action_RetireBoat(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(player, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
 
+    if ((manager->flags & SAILMANAGER_FLAG_8) != 0)
+        return;
+
+    worker->scoreComboCurrent = 0;
+    player->state             = SailPlayer__State_215B618;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_3);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    worker->speed = 0;
+    player->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    player->userTimer = 0;
+    SailPlayer__Func_215B6B8(player);
+
+    if ((manager->flags & SAILMANAGER_FLAG_10000000) == 0)
+        EffectUnknown21615C8__Create(8);
+
+    SailRetireEvent__CreateFailText();
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE_L, NULL);
+
+    if (SaveGame__BlazeUnlocked())
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ALL_UWA);
+    else
+        SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ALL_UWA2);
+
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RETIRE2, NULL);
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -2716,10 +3438,36 @@ _0215B600:
 #endif
 }
 
+// The sailboat blows up, in three blasts.
 NONMATCH_FUNC void SailPlayer__State_215B618(StageTask *work)
 {
 #ifdef NON_MATCHING
+    if (work->shakeTimer == 0)
+        work->shakeTimer = FLOAT_TO_FX32(4.0);
 
+    switch (work->userTimer)
+    {
+        case 0:
+            CreateScreenEffect(NULL);
+            break;
+
+        case 40:
+            work->shakeTimer = FLOAT_TO_FX32(4.0);
+            ShakeScreen(SCREENSHAKE_BIG_SHORT);
+            SailPlayer__Func_215B6B8(work);
+            CreateScreenEffect(NULL);
+            break;
+
+        case 48:
+            work->shakeTimer = FLOAT_TO_FX32(4.0);
+            ShakeScreen(SCREENSHAKE_BIG_LONG);
+            SailPlayer__Func_215B6B8(work);
+            CreateScreenEffect(NULL);
+            break;
+    }
+
+    SailObject_ApplyRotation(work);
+    work->userTimer++;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2771,10 +3519,25 @@ _0215B6A0:
 #endif
 }
 
+// Two bursts somewhere over the ship.
 NONMATCH_FUNC void SailPlayer__Func_215B6B8(StageTask *player)
 {
 #ifdef NON_MATCHING
+    for (u16 i = 0; i < 2; i++)
+    {
+        VecFx32 position;
 
+        position.x = ObjDispRandRange(-FLOAT_TO_FX32(4.0), FLOAT_TO_FX32(4.0));
+        position.y = ObjDispRandRange(FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(2.0));
+        position.z = ObjDispRandRange(-FLOAT_TO_FX32(8.0), FLOAT_TO_FX32(8.0));
+
+        MtxFx33 mtx;
+        MTX_RotY33(&mtx, SinFX((s32)(u16)player->dir.y), CosFX((s32)(u16)player->dir.y));
+        MTX_MultVec33(&position, &mtx, &position);
+        VEC_Add(&position, &player->position, &position);
+
+        EffectUnknown2161544__Create(player, &position);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -2850,10 +3613,13 @@ _0215B6F0:
 #endif
 }
 
+// Puts the submarine back in its normal ride.
 NONMATCH_FUNC void SailPlayer__Action_RecoverSubmarine(StageTask *player)
 {
 #ifdef NON_MATCHING
-
+    player->state = SailPlayer__State_RecoverSubmarine;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_0);
+    player->displayFlag |= DISPLAY_FLAG_DISABLE_LOOPING;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2871,9 +3637,10 @@ NONMATCH_FUNC void SailPlayer__Action_RecoverSubmarine(StageTask *player)
 #endif
 }
 
+// The submarine's normal ride.
 NONMATCH_FUNC void SailPlayer__State_RecoverSubmarine(StageTask *work){
 #ifdef NON_MATCHING
-
+    SailObject_ApplyRotation(work);
 #else
     // clang-format off
 	ldr ip, =SailObject_ApplyRotation
@@ -2883,10 +3650,28 @@ NONMATCH_FUNC void SailPlayer__State_RecoverSubmarine(StageTask *work){
 #endif
 }
 
+// Something hit the submarine.
 NONMATCH_FUNC void SailPlayer__OnDefend_Submarine(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    SailColliderWork *colliderOther  = rect1->userData;
+    SailColliderWork *colliderPlayer = rect2->userData;
 
+    EffectSailHit__Create(&colliderOther->stageTask->position);
+    SailPlayer__RemoveHealth(colliderPlayer->stageTask, colliderOther->atkPower);
+
+    if (SailPlayer__HasRetired(colliderPlayer->stageTask))
+    {
+        // the original never sets this position
+        VecFx32 position;
+        EffectUnknown2161544__Create(colliderPlayer->stageTask, &position);
+        ShakeScreen(SCREENSHAKE_BIG_MIDDLE);
+        SailPlayer__Action_RetireSubmarine(colliderPlayer->stageTask);
+    }
+    else
+    {
+        SailPlayer__Action_HurtSubmarine(colliderPlayer->stageTask);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, lr}
@@ -2921,10 +3706,38 @@ _0215B86C:
 #endif
 }
 
+// A hit on the submarine.
 NONMATCH_FUNC void SailPlayer__Action_HurtSubmarine(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(player, SailPlayer);
 
+    player->state             = SailPlayer__State_HurtSubmarine;
+    worker->scoreComboCurrent = 0;
+    worker->action            = SAILPLAYER_ACTION_INVALID;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_1);
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    player->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userTimer = 32;
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE_S_UW, NULL);
+
+    switch (ObjDispRandRepeat(4))
+    {
+        case 0:
+            SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_OWA);
+            break;
+
+        case 1:
+            if (SaveGame__BlazeUnlocked())
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BL_UH);
+            else
+                SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_T_WA);
+            break;
+
+        default:
+            SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_T_WA);
+            break;
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2987,10 +3800,18 @@ _0215B93C:
 #endif
 }
 
+// The submarine reels from a hit.
 NONMATCH_FUNC void SailPlayer__State_HurtSubmarine(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailObject_ApplyRotation(work);
 
+    work->userTimer--;
+    if (work->userTimer == 0)
+    {
+        work->userFlag &= ~SAILPLAYER_FLAG_IS_HURT;
+        SailPlayer__Action_RecoverSubmarine(work);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -3011,10 +3832,33 @@ NONMATCH_FUNC void SailPlayer__State_HurtSubmarine(StageTask *work)
 #endif
 }
 
+// The submarine has no health left.
 NONMATCH_FUNC void SailPlayer__Action_RetireSubmarine(StageTask *player)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(player, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
 
+    if ((manager->flags & SAILMANAGER_FLAG_8) != 0)
+        return;
+
+    worker->scoreComboCurrent = 0;
+    player->state             = SailPlayer__State_RetireSubmarine;
+    SailPlayer__ChangeAction(player, SAILPLAYER_ACTION_2);
+    player->displayFlag &= ~DISPLAY_FLAG_DISABLE_LOOPING;
+    player->userFlag |= SAILPLAYER_FLAG_IS_HURT;
+    worker->speed = 0;
+    player->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+    player->userTimer = 0;
+    SailPlayer__Func_215B6B8(player);
+
+    if ((manager->flags & SAILMANAGER_FLAG_10000000) == 0)
+        EffectUnknown21615C8__Create(8);
+
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_DAMAGE_L_UW, NULL);
+    SailAudio__PlaySpatialSequence(player->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RETIRE_UW, NULL);
+    SailAudio__PlaySequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_ALL_UWA);
+    SailRetireEvent__CreateFailText();
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -3070,10 +3914,36 @@ _0215BA1C:
 #endif
 }
 
+// The submarine blows up, in three blasts.
 NONMATCH_FUNC void SailPlayer__State_RetireSubmarine(StageTask *work)
 {
 #ifdef NON_MATCHING
+    if (work->shakeTimer == 0)
+        work->shakeTimer = FLOAT_TO_FX32(4.0);
 
+    switch (work->userTimer)
+    {
+        case 0:
+            CreateScreenEffect(NULL);
+            break;
+
+        case 40:
+            work->shakeTimer = FLOAT_TO_FX32(4.0);
+            ShakeScreen(SCREENSHAKE_BIG_SHORT);
+            SailPlayer__Func_215B6B8(work);
+            CreateScreenEffect(NULL);
+            break;
+
+        case 48:
+            work->shakeTimer = FLOAT_TO_FX32(4.0);
+            ShakeScreen(SCREENSHAKE_BIG_LONG);
+            SailPlayer__Func_215B6B8(work);
+            CreateScreenEffect(NULL);
+            break;
+    }
+
+    SailObject_ApplyRotation(work);
+    work->userTimer++;
 #else
     // clang-format off
 	stmdb sp!, {r4, lr}
@@ -3125,10 +3995,38 @@ _0215BAD8:
 #endif
 }
 
+// A puff of smoke from the wreck.
 NONMATCH_FUNC void SailPlayer__Func_215BAF0(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailManager *manager = SailManager__GetWork();
+    VecFx32 position;
 
+    position.x = 0x400 - ObjDispRandRepeat(0x800);
+    position.y = 0x400 - ObjDispRandRepeat(0x800);
+    position.z = 0x1000 - ObjDispRandRepeat(0x2000);
+
+    MtxFx33 mtx;
+    MTX_RotY33(&mtx, SinFX((s32)(u16)work->dir.y), CosFX((s32)(u16)work->dir.y));
+    MTX_MultVec33(&position, &mtx, &position);
+    VEC_Add(&position, &work->position, &position);
+
+    StageTask *smoke = EffectSailSmoke__Create(&position);
+
+    smoke->velocity.y     = ObjDispRandRepeat(0x80) - FLOAT_TO_FX32(0.125);
+    smoke->acceleration.y = ObjDispRandRepeat(8) + 8;
+    smoke->velocity.x     = 0x80 - ObjDispRandRepeat(0x100);
+    smoke->acceleration.x = 4 - ObjDispRandRepeat(8);
+    smoke->velocity.z     = 0x80 - ObjDispRandRepeat(0x100);
+    smoke->acceleration.z = 4 - ObjDispRandRepeat(8);
+
+    // the smoke is left behind by the voyage
+    smoke->acceleration.x -= manager->velocity.x >> 8;
+    smoke->acceleration.z -= manager->velocity.z >> 8;
+
+    smoke->scale.x = smoke->scale.y = smoke->scale.z = MultiplyFX(FLOAT_TO_FX32(1.0) - ObjDispRandRepeat(0x800), FLOAT_TO_FX32(0.03125));
+
+    SailObject_SetSpriteColor(smoke, GX_RGB(20, 20, 20));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -3277,10 +4175,51 @@ NONMATCH_FUNC void SailPlayer__Func_215BAF0(StageTask *work)
 #endif
 }
 
+// A splash of spray behind the ship.
 NONMATCH_FUNC void SailPlayer__Func_215BD3C(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
+    SailManager__GetWork();
 
+    // the original only sets the position for the jet ski and the hovercraft
+    VecFx32 position;
+    if (worker->shipType == SHIP_JET || worker->shipType == SHIP_HOVER)
+    {
+        position.x = 0;
+        position.y = -FLOAT_TO_FX32(0.25);
+        position.z = FLOAT_TO_FX32(1.5);
+
+        position.x = MultiplyFX(position.z, SinFX((s32)(u16)work->dir.y));
+        position.z = MultiplyFX(position.z, CosFX((s32)(u16)work->dir.y));
+    }
+    VEC_Add(&position, &work->position, &position);
+
+    StageTask *splash = EffectSailWaterSplash__Create(&position);
+    splash->userFlag |= 1;
+
+    splash->velocity.y     = -0x80 - ObjDispRandRepeat(0x100);
+    splash->acceleration.y = 8;
+    splash->velocity.x     = (mtMathRand() & 0xFF) + 0x180;
+    splash->acceleration.x = -0x10;
+
+    if ((mtMathRand() & 1) != 0)
+    {
+        splash->velocity.x     = -splash->velocity.x;
+        splash->acceleration.x = -splash->acceleration.x;
+    }
+
+    splash->velocity.z = -0x380 - ObjDispRandRepeat(0x80);
+
+    MtxFx33 mtx;
+    MTX_RotY33(&mtx, SinFX((s32)(u16)work->dir.y), CosFX((s32)(u16)work->dir.y));
+    MTX_MultVec33(&splash->velocity, &mtx, &splash->velocity);
+
+    // the acceleration is turned by hand, and its z comes from the x already turned
+    splash->acceleration.x = MultiplyFX(splash->acceleration.x, SinFX((s32)(u16)work->dir.y));
+    splash->acceleration.z = MultiplyFX(splash->acceleration.x, CosFX((s32)(u16)work->dir.y));
+
+    splash->scale.x = splash->scale.y = splash->scale.z = MultiplyFX(FLOAT_TO_FX32(1.0) - ObjDispRandRepeat(0x800), FLOAT_TO_FX32(0.03125));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -3457,10 +4396,168 @@ _0215BEA0:
 #endif
 }
 
+// Moves the jet ski and the hovercraft: towards the stylus, or along the rival's way, leaning into the turn.
 NONMATCH_FUNC void SailPlayer__Func_215BFEC(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker   = GetStageTaskWorker(work, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
 
+    if ((work->userFlag & SAILPLAYER_FLAG_10) != 0)
+        return;
+
+    if (worker->shipType != SHIP_JET && worker->shipType != SHIP_HOVER)
+        return;
+
+    if (TOUCH_HAS_ON(worker->touchFlags))
+    {
+        fx32 distance;
+
+        if (worker->isRival)
+        {
+            distance = worker->racePos.x - worker->seaPos.x;
+            if (distance < 0)
+                distance = -distance;
+        }
+        else
+        {
+            SailVoyageManager *voyageManager = SailManager__GetWork()->voyageManager;
+
+            fx32 x = work->position.x - worker->seaPos.x;
+            fx32 z = work->position.z - worker->seaPos.z;
+
+            if ((work->userFlag & SAILPLAYER_FLAG_BOOST) != 0)
+            {
+                u16 angle = -voyageManager->angle;
+
+                x = MultiplyFX(x, CosFX((s32)angle));
+                z = MultiplyFX(z, SinFX((s32)angle));
+            }
+
+            distance = SailPlayer__GetRoughLength(x, z);
+        }
+
+        if (distance > 0x200)
+        {
+            distance += 0x400;
+            if (distance > 0x1A00)
+                distance = 0x1A00;
+            worker->field_1CC = distance;
+
+            if (worker->isRival)
+            {
+                if (worker->racePos.x > worker->seaPos.x)
+                    worker->field_1CC = -worker->field_1CC;
+            }
+            else
+            {
+                u16 angle = FX_Atan2Idx(work->position.x - worker->seaPos.x, work->position.z - worker->seaPos.z);
+
+                if (ObjRoopDiff16(work->dir.y, angle) > 0)
+                    worker->field_1CC = -worker->field_1CC;
+            }
+        }
+    }
+
+    work->dir.z = worker->field_1CC;
+    if (worker->shipType == SHIP_HOVER)
+        work->dir.z = (s16)work->dir.z >> 2;
+
+    worker->field_1CC = ObjSpdDownSet(worker->field_1CC, FLOAT_TO_FX32(0.125));
+
+    if (worker->isRival)
+    {
+        SailVoyageManager *voyageManager = SailManager__GetWork()->voyageManager;
+
+        // racePos: x is how far to the side of the course, z how far along it
+        u16 id                     = worker->racePos.z >> 19;
+        SailVoyageSegment *segment = &voyageManager->segmentList[id];
+
+        if (work->hitstopTimer == 0)
+            worker->racePos.z += worker->speed;
+
+        if (id > (worker->racePos.z >> 19))
+        {
+            worker->field_260 = segment->angle;
+            if (id != 0)
+            {
+                id--;
+                segment--;
+            }
+        }
+
+        if (id < (worker->racePos.z >> 19))
+        {
+            segment++;
+            worker->field_260 = segment->angle;
+        }
+
+        // the size is asked first: the call may move racePos.z, which is read after it
+        fx32 segmentSize = SailVoyageManager__GetSegmentSize(segment);
+        fx32 segmentPos  = FX_Div(worker->racePos.z & 0x7FFFF, segmentSize);
+
+        worker->field_260 = SailVoyageManager__GetAngleForSegmentPos(segment, segmentPos);
+        worker->racePos.x = ObjShiftSet(worker->racePos.x, worker->seaPos.x, 1, FLOAT_TO_FX32(16.0), FLOAT_TO_FX32(1.0));
+
+        SailVoyageManager__Func_2158888(segment, segmentPos, &work->position.x, &work->position.z);
+
+        work->position.x += MultiplyFX(worker->racePos.x, CosFX((s32)(u16)-worker->field_260));
+        work->position.z += MultiplyFX(worker->racePos.x, SinFX((s32)(u16)-worker->field_260));
+
+        VEC_Subtract(&work->position, &voyageManager->position, &work->position);
+    }
+    else if ((manager->flags & SAILMANAGER_FLAG_1) != 0)
+    {
+        work->position.x = worker->seaPos.x;
+        work->position.z = worker->seaPos.z;
+    }
+    else
+    {
+        u16 shift;
+        fx32 maxChange;
+        fx32 minChange;
+
+        if (worker->shipType == SHIP_JET)
+        {
+            shift     = 1;
+            maxChange = FLOAT_TO_FX32(16.0);
+            minChange = FLOAT_TO_FX32(1.0);
+
+            if (worker->field_1EA != 0)
+            {
+                maxChange = minChange;
+                shift     = 3;
+                minChange = 0x20;
+            }
+            else if (worker->field_1EC != 0)
+            {
+                shift = 2;
+                maxChange -= worker->field_1EC * 0x444;
+                minChange = 0x20;
+            }
+            else if (worker->dashPanelTimer != 0 || (work->userFlag & SAILPLAYER_FLAG_BOOST) != 0)
+            {
+                shift     = 2;
+                maxChange = FLOAT_TO_FX32(3.75);
+                minChange = 0x28;
+            }
+        }
+        else
+        {
+            maxChange = FLOAT_TO_FX32(6.0);
+            minChange = 0x100;
+            shift     = 3;
+
+            if ((work->userFlag & SAILPLAYER_FLAG_400) != 0)
+            {
+                maxChange = 0x280;
+                minChange = 0x40;
+            }
+        }
+
+        work->position.x = ObjShiftSet(work->position.x, worker->seaPos.x, shift, maxChange, minChange);
+        work->position.z = ObjShiftSet(work->position.z, worker->seaPos.z, shift, maxChange, minChange);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -3977,6 +5074,7 @@ void SailPlayer__HandleTimers(StageTask *work)
     SailObject_ShakeScreen(work, FX32_TO_WHOLE(work->shakeTimer));
 }
 
+// Drives the jet ski from the touch screen each frame: steering towards the stylus, speed and boost.
 NONMATCH_FUNC void SailPlayer__HandleJetControl(StageTask *work)
 {
     // https://decomp.me/scratch/0RnYy -> 99.55%
@@ -4525,10 +5623,307 @@ _0215CDB0:
 #endif
 }
 
+// The sailboat's controls: the sail sets its speed, the icons and the buttons pick one of the three weapons and reload it,
+// and the stylus aims and fires it: the gun (0), the cannon (1) and the third one (2), that fires while the stylus moves.
 NONMATCH_FUNC void SailPlayer__HandleBoatControl(StageTask *work)
 {
 #ifdef NON_MATCHING
+    BOOL iconTouched = FALSE;
+    BOOL fire        = FALSE;
+    BOOL right       = FALSE;
 
+    SailPlayer *worker   = GetStageTaskWorker(work, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
+
+    if (SailPlayer__HasRetired(work))
+        return;
+
+    if (work->state != SailPlayer__State_ReachedGoal)
+    {
+        worker->speed      = ObjSpdUpSet(worker->speed, FLOAT_TO_FX32(0.03125), FLOAT_TO_FX32(0.5));
+        worker->touchPos.x = worker->touchOn.x;
+        worker->touchPos.y = worker->touchOn.y;
+
+        if ((manager->flags & SAILMANAGER_FLAG_400000) == 0)
+        {
+            u16 lastWeapon = worker->selectedWeapon;
+
+            // the three icons of the weapons, from left to right
+            if ((worker->touchFlags & ((1 << TOUCH_STATE_HAS_ON) | (1 << TOUCH_STATE_HAS_PUSH))) != 0)
+            {
+                OBS_RECT_WORK rect;
+                s16 left = 42;
+
+                for (s16 i = 0; i < 3; i++)
+                {
+                    ObjRect__SetBox2D(&rect.rect, left, 172, left + 56, 204);
+                    if (ObjRect__RectPointCheck(&rect, worker->touchOn.x, worker->touchOn.y, 0))
+                    {
+                        if (TOUCH_HAS_PUSH(worker->touchFlags))
+                        {
+                            // touching the weapon in hand again reloads it
+                            if (worker->selectedWeapon == (u16)i && worker->weaponCooldown[worker->selectedWeapon] == 0)
+                            {
+                                worker->weaponCooldown[worker->selectedWeapon] = worker->weaponAmmo[worker->selectedWeapon];
+                                worker->weaponAmmo[worker->selectedWeapon]     = 0;
+                            }
+                            worker->selectedWeapon = i;
+                        }
+                        iconTouched = TRUE;
+                        break;
+                    }
+                    left += 58;
+                }
+            }
+
+            if ((worker->btnDown & (PAD_BUTTON_X | PAD_KEY_UP)) != 0)
+                worker->selectedWeapon = 1;
+            if ((worker->btnDown & (PAD_BUTTON_Y | PAD_KEY_LEFT)) != 0)
+                worker->selectedWeapon = 0;
+            if ((worker->btnDown & (PAD_BUTTON_A | PAD_KEY_RIGHT)) != 0)
+                worker->selectedWeapon = 2;
+
+            if ((worker->btnPress & (PAD_BUTTON_B | PAD_KEY_DOWN)) != 0 && worker->weaponCooldown[worker->selectedWeapon] == 0)
+            {
+                worker->weaponCooldown[worker->selectedWeapon] = worker->weaponAmmo[worker->selectedWeapon];
+                worker->weaponAmmo[worker->selectedWeapon]     = 0;
+            }
+
+            if (lastWeapon != worker->selectedWeapon)
+                SailAudio__PlaySpatialSequence(work->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_WEAPON, NULL);
+        }
+
+        if (!iconTouched)
+        {
+            switch (worker->selectedWeapon)
+            {
+                case 0:
+                    if (TOUCH_HAS_PUSH(worker->touchFlags))
+                        worker->field_22C = 0;
+
+                    // a shot every 7 frames the stylus stays down
+                    if (TOUCH_HAS_ON(worker->touchFlags))
+                    {
+                        worker->field_22C++;
+                        if (worker->field_22C > 6)
+                        {
+                            worker->field_22C = 0;
+                            fire              = TRUE;
+                        }
+                    }
+
+                    if ((TOUCH_HAS_PUSH(worker->touchFlags) || fire) && worker->weaponAmmo[worker->selectedWeapon] >= FLOAT_TO_FX32(1.0))
+                    {
+                        VecFx32 lineStart, lineEnd;
+                        NNS_G3dScrPosToWorldLine(worker->touchOn.x, worker->touchOn.y, &lineStart, &lineEnd);
+
+                        StageTask *bullet = SailPlayerWeaponBullet__Create(work, &lineStart, &lineEnd);
+                        SailObject *target;
+                        if (bullet != NULL)
+                            target = GetStageTaskWorker(bullet, SailObject);
+
+                        if (bullet != NULL && target != NULL)
+                        {
+                            BOOL blocked = FALSE;
+
+                            fx32 stepX = MultiplyFX(SinFX((s32)(u16)work->dir.y), FLOAT_TO_FX32(5.0));
+                            fx32 stepZ = MultiplyFX(CosFX((s32)(u16)work->dir.y), FLOAT_TO_FX32(5.0));
+
+                            // whether where it aims is on the ship, or just before or after it
+                            fx32 targetZ = target->camPos.z;
+                            fx32 targetX = target->camPos.x;
+                            fx32 offsetZ = -stepZ;
+                            fx32 offsetX = -stepX;
+                            for (s16 i = -1; i < 3; i++)
+                            {
+                                if (SailPlayer__GetRoughLength(targetX - offsetX, targetZ - offsetZ) < FLOAT_TO_FX32(5.0))
+                                {
+                                    blocked = TRUE;
+                                    bullet->flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
+                                    break;
+                                }
+                                offsetZ += stepZ;
+                                offsetX += stepX;
+                            }
+
+                            if (!blocked)
+                            {
+                                u16 angle = FX_Atan2Idx(work->position.x - target->camPos.x, work->position.z - target->camPos.z);
+                                if (ObjRoopDiff16(angle, (u16)(SailVoyageManager__GetVoyageAngle() + FLOAT_DEG_TO_IDX(180.0))) > 0)
+                                    right = TRUE;
+
+                                VecFx32 muzzle = { 0x3600, -0x4000, -0x4000 };
+                                if (right)
+                                    muzzle.x = -0x3600;
+
+                                MtxFx33 mtx;
+                                MTX_RotY33(&mtx, SinFX((s32)(u16)work->dir.y), CosFX((s32)(u16)work->dir.y));
+                                MTX_MultVec33(&muzzle, &mtx, &muzzle);
+                                VEC_Add(&muzzle, &work->position, &muzzle);
+
+                                EffectSailFlash2__Create(&muzzle, right, 0);
+                                work->shakeTimer = FLOAT_TO_FX32(2.0);
+                                worker->weaponAmmo[worker->selectedWeapon] -= FLOAT_TO_FX32(1.0);
+                            }
+                        }
+                    }
+                    break;
+
+                case 1:
+                    if (TOUCH_HAS_PUSH(worker->touchFlags))
+                    {
+                        BOOL blocked = FALSE;
+
+                        if (worker->weaponAmmo[worker->selectedWeapon] < FLOAT_TO_FX32(1.0))
+                        {
+                            SailAudio__PlaySpatialSequence(work->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BULLET_ERROR, NULL);
+                        }
+                        else
+                        {
+                            VecFx32 lineStart, lineEnd, line, direction, target;
+                            VecFx32 zero;
+
+                            NNS_G3dScrPosToWorldLine(worker->touchOn.x, worker->touchOn.y, &lineStart, &lineEnd);
+                            zero.x = 0;
+                            zero.y = 0;
+                            zero.z = 0;
+                            VEC_Subtract(&lineEnd, &lineStart, &line);
+                            VEC_Subtract(&line, &zero, &direction);
+                            VEC_Normalize(&direction, &direction);
+                            SailPlayerWeaponFlame__Func_2162400(&lineStart, &direction, &target);
+
+                            fx32 stepX = MultiplyFX(SinFX((s32)(u16)work->dir.y), FLOAT_TO_FX32(5.0));
+                            fx32 stepZ = MultiplyFX(CosFX((s32)(u16)work->dir.y), FLOAT_TO_FX32(5.0));
+
+                            fx32 targetZ = target.z;
+                            fx32 targetX = target.x;
+                            fx32 offsetZ = -stepZ;
+                            fx32 offsetX = -stepX;
+                            for (s16 i = -1; i < 3; i++)
+                            {
+                                if (SailPlayer__GetRoughLength(targetX - offsetX, targetZ - offsetZ) < FLOAT_TO_FX32(5.0))
+                                {
+                                    blocked = TRUE;
+                                    break;
+                                }
+                                offsetZ += stepZ;
+                                offsetX += stepX;
+                            }
+
+                            if (!blocked)
+                            {
+                                u16 angle = FX_Atan2Idx(work->position.x - targetX, work->position.z - targetZ);
+                                if (ObjRoopDiff16(angle, (u16)(SailVoyageManager__GetVoyageAngle() + FLOAT_DEG_TO_IDX(180.0))) > 0)
+                                    right = TRUE;
+
+                                // the three barrels fire in turn
+                                VecFx32 muzzle;
+                                muzzle.y = -0x4000;
+                                muzzle.x = 0x3600;
+                                muzzle.z = worker->field_20C * 0x1600 + 0x1080;
+                                if (right)
+                                    muzzle.x = -0x3600;
+
+                                MtxFx33 mtx;
+                                MTX_RotY33(&mtx, SinFX((s32)(u16)work->dir.y), CosFX((s32)(u16)work->dir.y));
+                                MTX_MultVec33(&muzzle, &mtx, &muzzle);
+                                VEC_Add(&muzzle, &work->position, &muzzle);
+
+                                EffectSailShell__Create(work, &muzzle, &target);
+                                muzzle.y -= FLOAT_TO_FX32(1.0);
+                                EffectSailFlash2__Create(&muzzle, right, 1);
+                                EffectSailBazooka__Create(&muzzle, right);
+                                work->shakeTimer = FLOAT_TO_FX32(4.0);
+                                worker->weaponAmmo[worker->selectedWeapon] -= FLOAT_TO_FX32(1.0);
+
+                                worker->field_20C++;
+                                if (worker->field_20C >= 3)
+                                    worker->field_20C = 0;
+                            }
+                        }
+                    }
+                    break;
+
+                case 2:
+                    if (TOUCH_HAS_ON(worker->touchFlags) && worker->weaponAmmo[worker->selectedWeapon] != 0)
+                    {
+                        s16 moveX = worker->touchPrev.x - worker->touchOn.x;
+                        s16 moveY = worker->touchPrev.y - worker->touchOn.y;
+
+                        u16 moved = MATH_ABS(moveX) + MATH_ABS(moveY);
+                        if (moved > 5)
+                            moved = 5;
+
+                        // flag 0x20 says it is firing
+                        if (TOUCH_HAS_PUSH(worker->touchFlags) || (moved != 0 && (work->userFlag & SAILPLAYER_FLAG_20) != 0))
+                        {
+                            worker->field_22E += moved;
+                            worker->weaponAmmo[worker->selectedWeapon] -= moved << 6;
+                            work->userFlag |= SAILPLAYER_FLAG_20;
+
+                            if (worker->field_22E >= 5 || TOUCH_HAS_PUSH(worker->touchFlags))
+                            {
+                                VecFx32 lineStart, lineEnd, line, direction, target;
+                                VecFx32 zero;
+
+                                NNS_G3dScrPosToWorldLine(worker->touchOn.x, worker->touchOn.y, &lineStart, &lineEnd);
+                                SailPlayerWeaponFlame__Create(work, &lineStart, &lineEnd);
+                                worker->field_22E = 0;
+
+                                if (TOUCH_HAS_PUSH(worker->touchFlags))
+                                {
+                                    zero.x = 0;
+                                    zero.y = 0;
+                                    zero.z = 0;
+                                    VEC_Subtract(&lineEnd, &lineStart, &line);
+                                    VEC_Subtract(&line, &zero, &direction);
+                                    VEC_Normalize(&direction, &direction);
+                                    SailPlayerWeaponFlame__Func_2162400(&lineStart, &direction, &target);
+
+                                    // worked out and not used
+                                    u16 angle = FX_Atan2Idx(work->position.x - target.x, work->position.z - target.z);
+                                    ObjRoopDiff16(angle, (u16)(SailVoyageManager__GetVoyageAngle() + FLOAT_DEG_TO_IDX(180.0)));
+                                }
+                            }
+                        }
+                    }
+                    else if (worker->weaponAmmo[worker->selectedWeapon] == 0)
+                    {
+                        work->userFlag &= ~SAILPLAYER_FLAG_20;
+                        if (TOUCH_HAS_PUSH(worker->touchFlags))
+                            SailAudio__PlaySpatialSequence(work->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BULLET_ERROR, NULL);
+                    }
+
+                    // lifting the stylus costs a quarter of a shot
+                    if ((work->userFlag & SAILPLAYER_FLAG_20) != 0 && TOUCH_HAS_PULL(worker->touchFlags))
+                    {
+                        worker->field_22E = 0;
+                        worker->weaponAmmo[worker->selectedWeapon] -= FLOAT_TO_FX32(0.25);
+                        work->userFlag &= ~SAILPLAYER_FLAG_20;
+                    }
+                    break;
+            }
+
+            if (worker->weaponAmmo[worker->selectedWeapon] < 0)
+                worker->weaponAmmo[worker->selectedWeapon] = 0;
+        }
+    }
+
+    if ((work->userFlag & SAILPLAYER_FLAG_10) != 0)
+        return;
+
+    SailCamera *camera = SailManager__GetWork()->camera;
+    if (camera != NULL)
+        worker->field_14 = camera->radius1;
+
+    // the ship stays ahead of the middle of the screen
+    VecFx32 lineStart, lineEnd, direction, position;
+    NNS_G3dScrPosToWorldLine(HW_LCD_WIDTH / 2, HW_LCD_HEIGHT / 2, &lineStart, &lineEnd);
+    VEC_Subtract(&lineEnd, &lineStart, &direction);
+    VEC_Normalize(&direction, &direction);
+    VEC_MultAdd(worker->field_14, &direction, &lineStart, &position);
+    work->position.x = position.x;
+    work->position.z = position.z;
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -5671,10 +7066,69 @@ void SailPlayer__ReadInputs(StageTask *work)
     }
 }
 
+// The sound of the jet ski's engine, as loud as it is going fast.
 NONMATCH_FUNC void SailPlayer__HandleJetSfx(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    if (worker->isRival)
+        return;
+
+    if ((work->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) != 0)
+    {
+        NNS_SndPlayerSetVolume(worker->sndHandles[0], 0);
+        return;
+    }
+
+    s32 volume = GetSfxVolume() << 12;
+
+    if ((work->userFlag & SAILPLAYER_FLAG_BOOST) == 0)
+    {
+        NNS_SndPlayerStopSeq(worker->shipSndHandles[0], 0);
+
+        if (worker->speed == 0 && work->velocity.z == 0 && work->velocity.x == 0)
+        {
+            SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED);
+            if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING))
+            {
+                SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING, NULL);
+                {
+                    s32 sfxVolume = GetSfxVolume() >> 2;
+                    NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)sfxVolume);
+                }
+            }
+        }
+        else
+        {
+            SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING);
+            if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED))
+                SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED, NULL);
+
+            fx32 level;
+            if (worker->speed == 0)
+                level = FX_Div(MATH_ABS(work->velocity.z) + MATH_ABS(work->velocity.x), FLOAT_TO_FX32(2.0));
+            else
+                level = FX_Div(worker->speed, FLOAT_TO_FX32(1.25));
+
+            if (level > FLOAT_TO_FX32(1.0))
+                level = FLOAT_TO_FX32(1.0);
+
+            NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)(MultiplyFX(volume, level) >> 12));
+        }
+    }
+    else
+    {
+        NNS_SndPlayerStopSeq(worker->sndHandles[0], 0);
+        if (!SailAudio__CheckSequencePlaying(worker->shipSndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BOOST))
+            SailAudio__PlaySpatialSequence(worker->shipSndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_BOOST, NULL);
+
+        fx32 level = FX_Div(worker->speed, FLOAT_TO_FX32(2.0));
+        if (level > FLOAT_TO_FX32(1.0))
+            level = FLOAT_TO_FX32(1.0);
+
+        NNS_SndPlayerSetVolume(worker->shipSndHandles[0], (u8)(MultiplyFX(volume, level) >> 12));
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -5801,10 +7255,32 @@ _0215E4D8:
 #endif
 }
 
+// The sound of the sailboat's way through the water.
 NONMATCH_FUNC void SailPlayer__HandleBoatSfx(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
+    s32 volume         = (GetSfxVolume() >> 1) << 12;
 
+    if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_NAVIGATION))
+    {
+        SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_NAVIGATION, NULL);
+        {
+            s32 sfxVolume = GetSfxVolume() >> 1;
+            NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)sfxVolume);
+        }
+    }
+
+    fx32 level;
+    if (worker->speed == 0)
+        level = FX_Div(MATH_ABS(work->velocity.z) + MATH_ABS(work->velocity.x), FLOAT_TO_FX32(1.0));
+    else
+        level = FX_Div(worker->speed, FLOAT_TO_FX32(0.5));
+
+    if (level > FLOAT_TO_FX32(1.0))
+        level = FLOAT_TO_FX32(1.0);
+
+    NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)(MultiplyFX(volume, level) >> 12));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -5862,10 +7338,93 @@ _0215E5A0:
 #endif
 }
 
+// Reloads the sailboat's three weapons, each at its own pace, faster with the best ship.
 NONMATCH_FUNC void SailPlayer__HandleBoatWeaponTimers(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    if (worker->weaponAmmo[0] == 0)
+    {
+        worker->weaponCooldown[0] += FLOAT_TO_FX32(1.0);
+        if ((s32)worker->weaponCooldown[0] >= FLOAT_TO_FX32(6.0))
+        {
+            worker->weaponCooldown[0] = 0;
+            worker->weaponAmmo[0]     = FLOAT_TO_FX32(6.0);
+        }
+    }
+
+    if (worker->weaponAmmo[1] == 0)
+    {
+        worker->weaponCooldown[1] += 0x1B0;
+        if (worker->upgradeLevel >= SAILPLAYER_UPGRADE_LEVEL_2)
+            worker->weaponCooldown[1] += 0x1B0;
+
+        if ((s32)worker->weaponCooldown[1] >= FLOAT_TO_FX32(3.0))
+        {
+            worker->weaponCooldown[1] = 0;
+            worker->weaponAmmo[1]     = FLOAT_TO_FX32(3.0);
+            SailAudio__PlaySpatialSequence(work->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RELOADED, NULL);
+            {
+                s32 sfxVolume = GetSfxVolume() >> 1;
+                NNS_SndPlayerSetVolume(work->sequencePlayerPtr, (u8)sfxVolume);
+            }
+            if (worker->selectedWeapon != 1)
+            {
+                s32 sfxVolume = GetSfxVolume() >> 2;
+                NNS_SndPlayerSetVolume(work->sequencePlayerPtr, (u8)sfxVolume);
+            }
+        }
+    }
+
+    if (worker->weaponAmmo[2] == 0)
+    {
+        worker->weaponCooldown[2] += 0x50;
+        if (worker->upgradeLevel >= SAILPLAYER_UPGRADE_LEVEL_2)
+            worker->weaponCooldown[2] += 0x28;
+
+        if ((s32)worker->weaponCooldown[2] >= FLOAT_TO_FX32(1.0))
+        {
+            worker->weaponCooldown[2] = 0;
+            worker->weaponAmmo[2]     = FLOAT_TO_FX32(1.0);
+            SailAudio__PlaySpatialSequence(work->sequencePlayerPtr, SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RELOADED, NULL);
+            {
+                s32 sfxVolume = GetSfxVolume() >> 1;
+                NNS_SndPlayerSetVolume(work->sequencePlayerPtr, (u8)sfxVolume);
+            }
+            if (worker->selectedWeapon != 2)
+            {
+                s32 sfxVolume = GetSfxVolume() >> 2;
+                NNS_SndPlayerSetVolume(work->sequencePlayerPtr, (u8)sfxVolume);
+            }
+        }
+    }
+
+    // the reloading sound, while a weapon is empty (the flag is the boat's bit, used here for "it is playing")
+    if (worker->weaponAmmo[1] == 0 || worker->weaponAmmo[2] == 0)
+    {
+        if ((work->userFlag & SAILPLAYER_FLAG_SHIP_BOAT) == 0)
+            work->userFlag |= SAILPLAYER_FLAG_SHIP_BOAT;
+
+        if (!SailAudio__CheckSequencePlaying(worker->shipSndHandles[1], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RELOAD))
+            SailAudio__PlaySpatialSequence(worker->shipSndHandles[1], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_RELOAD, NULL);
+
+        if ((worker->weaponAmmo[1] == 0 && worker->selectedWeapon == 1) || (worker->weaponAmmo[2] == 0 && worker->selectedWeapon == 2))
+        {
+            s32 sfxVolume = GetSfxVolume() >> 2;
+            NNS_SndPlayerSetVolume(worker->shipSndHandles[1], (u8)sfxVolume);
+        }
+        else
+        {
+            s32 sfxVolume = GetSfxVolume() >> 3;
+            NNS_SndPlayerSetVolume(worker->shipSndHandles[1], (u8)sfxVolume);
+        }
+    }
+    else if ((work->userFlag & SAILPLAYER_FLAG_SHIP_BOAT) != 0)
+    {
+        work->userFlag &= ~SAILPLAYER_FLAG_SHIP_BOAT;
+        NNS_SndPlayerStopSeq(worker->shipSndHandles[1], 0);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -6017,10 +7576,48 @@ _0215E7D4:
 #endif
 }
 
+// The sound of the hovercraft's engine, as loud as it is going fast.
 NONMATCH_FUNC void SailPlayer__HandleHoverSfx(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
+    s32 volume         = (GetSfxVolume() >> 1) << 12;
 
+    if (worker->speed == 0 && work->velocity.z == 0 && work->velocity.x == 0)
+    {
+        SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED);
+        if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING_H))
+        {
+            SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING_H, NULL);
+            {
+                s32 sfxVolume = GetSfxVolume() >> 2;
+                NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)sfxVolume);
+            }
+        }
+    }
+    else
+    {
+        SailAudio__StopSequence(SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_IDLING_H);
+        if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED_H))
+        {
+            SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_MAX_SPEED_H, NULL);
+            {
+                s32 sfxVolume = GetSfxVolume() >> 1;
+                NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)sfxVolume);
+            }
+        }
+
+        fx32 level;
+        if (worker->speed == 0)
+            level = FX_Div(MATH_ABS(work->velocity.z) + MATH_ABS(work->velocity.x), FLOAT_TO_FX32(2.0));
+        else
+            level = FX_Div(worker->speed, FLOAT_TO_FX32(1.0));
+
+        if (level > FLOAT_TO_FX32(1.0))
+            level = FLOAT_TO_FX32(1.0);
+
+        NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)(MultiplyFX(volume, level) >> 12));
+    }
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -6108,10 +7705,32 @@ _0215E8F4:
 #endif
 }
 
+// The sound of the submarine's screw.
 NONMATCH_FUNC void SailPlayer__HandleSubmarineSfx(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
+    s32 volume         = (GetSfxVolume() >> 1) << 12;
 
+    if (!SailAudio__CheckSequencePlaying(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_SCREW))
+    {
+        SailAudio__PlaySpatialSequence(worker->sndHandles[0], SND_SAIL_SEQARC_ARC_VOYAGE_SE_SEQ_SE_SCREW, NULL);
+        {
+            s32 sfxVolume = GetSfxVolume() >> 1;
+            NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)sfxVolume);
+        }
+    }
+
+    fx32 level;
+    if (worker->speed == 0)
+        level = FX_Div(MATH_ABS(work->velocity.z) + MATH_ABS(work->velocity.x), FLOAT_TO_FX32(1.0));
+    else
+        level = FX_Div(worker->speed, 0x1C8D);
+
+    if (level > FLOAT_TO_FX32(1.0))
+        level = FLOAT_TO_FX32(1.0);
+
+    NNS_SndPlayerSetVolume(worker->sndHandles[0], (u8)(MultiplyFX(volume, level) >> 12));
 #else
     // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -6169,10 +7788,166 @@ _0215E9B0:
 #endif
 }
 
+// What follows the player's ship each frame after it has moved: the race against the rival, the ship's turn along the
+// course, what each ship does on the water, and the pause.
 NONMATCH_FUNC void SailPlayer__Last_Default(void)
 {
 #ifdef NON_MATCHING
+    StageTask *work      = TaskGetWorkCurrent(StageTask);
+    SailPlayer *worker   = GetStageTaskWorker(work, SailPlayer);
+    SailManager *manager = SailManager__GetWork();
+    GameState *state     = GetGameState();
 
+    SailVoyageManager *voyageManager = SailManager__GetWork()->voyageManager;
+
+    if (manager->isRivalRace != FALSE)
+    {
+        if (manager->raceRank != 0)
+        {
+            if ((work->userFlag & SAILPLAYER_FLAG_BOOST) == 0 && worker->maxBoostTimer == 0)
+            {
+                SailPlayer *rival = GetStageTaskWorker(manager->rivalJohnny, SailPlayer);
+
+                // behind the rival by more than 128, the boost fills by itself, up to 0.25 a frame at 256
+                fx32 gap = rival->racePos.z - voyageManager->voyagePos;
+                if (gap > FLOAT_TO_FX32(128.0))
+                {
+                    fx32 amount = 0x400;
+
+                    gap -= FLOAT_TO_FX32(128.0);
+                    if (gap < FLOAT_TO_FX32(128.0))
+                        amount = MultiplyFX(gap >> 7, 0x400);
+
+                    SailPlayer__GiveBoost(work, amount);
+                }
+            }
+        }
+
+        if ((manager->stageTimer & 0xF) == 0)
+            worker->field_1F2 = manager->raceRank;
+    }
+
+    if (manager->isRivalRace == TRUE && worker->isRival && (work->colliderList[0]->flag & 0x200) != 0)
+    {
+        work->shakeTimer = FLOAT_TO_FX32(4.0);
+        work->colliderList[0]->flag &= ~0x200;
+    }
+
+    if (worker->isRival && (work->userFlag & SAILPLAYER_FLAG_BOOST) != 0 && manager->timer > 180 && (manager->timer & 0xF) == 0)
+        EffectSailCircle__Create(work);
+
+    if ((work->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) == 0)
+        SailPlayer__Func_215F154(work);
+
+    if ((work->userFlag & SAILPLAYER_FLAG_8) == 0)
+    {
+        work->dir.y = SailVoyageManager__GetVoyageAngle() + FLOAT_DEG_TO_IDX(180.0);
+        if (worker->shipType == SHIP_HOVER)
+            work->dir.y -= worker->field_1CC;
+    }
+
+    if (!worker->isRival)
+    {
+        SailSea *sea = SailManager__GetWork()->sea;
+        if (sea != NULL)
+            sea->playerAngle = worker->seaAngle2;
+    }
+
+    switch (worker->shipType)
+    {
+        case SHIP_JET:
+            if (!TOUCH_HAS_ON(worker->touchFlags) || (work->moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) != 0 || (work->userFlag & SAILPLAYER_FLAG_IS_HURT) != 0)
+                work->dir.x = ObjSpdDownSet(work->dir.x, FLOAT_DEG_TO_IDX(2.8125));
+            else
+                work->dir.x = ObjSpdUpSet(work->dir.x, FLOAT_DEG_TO_IDX(2.8125), FLOAT_DEG_TO_IDX(11.25));
+
+            SailPlayer__HandleJetSfx(work);
+            // fall through: the jet ski rides the water as the hovercraft does
+
+        case SHIP_HOVER:
+            if ((work->userFlag & SAILPLAYER_FLAG_4) != 0 && (work->moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR) != 0)
+            {
+                work->userFlag &= ~SAILPLAYER_FLAG_4;
+                SailPlayer__ColliderFunc(work, 0);
+            }
+
+            if ((work->moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR) != 0 && worker->speed != 0 && (manager->timer & 3) == 0 && (ObjDispRand() & 1) == 0)
+            {
+                SailPlayer__Func_215BD3C(work);
+                SailPlayer__Func_215BD3C(work);
+                SailPlayer__Func_215BD3C(work);
+                SailPlayer__Func_215BD3C(work);
+            }
+
+            SailObject_DoColliderUnknown(work, &worker->colliders[0].hitCheck.box);
+            SailObject_DoColliderUnknown(work, &worker->colliders[1].hitCheck.box);
+            SailObject_DoColliderUnknown(work, &worker->colliders[2].hitCheck.box);
+
+            if (worker->shipType == SHIP_HOVER)
+                SailPlayer__HandleHoverSfx(work);
+            break;
+
+        case SHIP_BOAT:
+            if (worker->speed != 0)
+            {
+                if ((work->userFlag & SAILPLAYER_FLAG_1000) == 0)
+                    worker->field_208 += 0x800;
+                worker->field_20A += 0x800;
+            }
+
+            SailPlayer__HandleBoatSfx(work);
+            SailPlayer__HandleBoatWeaponTimers(work);
+            break;
+
+        case SHIP_SUBMARINE:
+            work->offset.y = FLOAT_TO_FX32(1.0);
+
+            if ((work->userFlag & SAILPLAYER_FLAG_8) == 0)
+            {
+                // the sea turns to the course 48 ahead
+                SailVoyageSegment *segment = &voyageManager->segmentList[(voyageManager->voyagePos + FLOAT_TO_FX32(48.0)) >> 19];
+                fx32 size                  = SailVoyageManager__GetSegmentSize(segment);
+                fx32 segmentPos            = FX_Div((voyageManager->voyagePos + FLOAT_TO_FX32(48.0)) & 0x7FFFF, size);
+
+                voyageManager->targetSeaAngle = SailVoyageManager__GetAngleForSegmentPos(segment, segmentPos) - voyageManager->angle;
+            }
+
+            if ((manager->timer & 1) == 0 && ((manager->flags & SAILMANAGER_FLAG_1) != 0 || (work->userFlag & SAILPLAYER_FLAG_8) != 0))
+            {
+                // the bubbles of the screw, behind it
+                VecFx32 position = work->position;
+                position.y += work->offset.y;
+                position.x += MultiplyFX(SinFX((s32)(u16)work->dir.y), -FLOAT_TO_FX32(9.375));
+                position.z += MultiplyFX(CosFX((s32)(u16)work->dir.y), -FLOAT_TO_FX32(9.375));
+                EffectSailBomb2__Create(&position);
+            }
+
+            SailPlayer__HandleSubmarineSfx(work);
+            SailObject_DoColliderUnknown(work, &worker->colliders[0].hitCheck.box);
+
+            if (worker->upgradeLevel >= SAILPLAYER_UPGRADE_LEVEL_2)
+                SailPlayer__RemoveHealth(work, -0x80);
+            break;
+    }
+
+    if ((manager->flags & SAILMANAGER_FLAG_8) != 0 || (manager->flags & SAILMANAGER_FLAG_4000) != 0 || (manager->flags & SAILMANAGER_FLAG_2000000) != 0
+        || (manager->flags & SAILMANAGER_FLAG_40) != 0 || (manager->flags & SAILMANAGER_FLAG_20) != 0 || (manager->flags & SAILMANAGER_FLAG_1) != 0
+        || (manager->flags & SAILMANAGER_FLAG_10000) != 0 || SysPause_IsActive() || (state->sailUnknownFlags & 1) != 0)
+    {
+        return;
+    }
+
+    if ((manager->flags & SAILMANAGER_FLAG_REPLAY_ACTIVE) == 0 && (worker->btnPress & PAD_BUTTON_START) != 0)
+    {
+        CreateSailPauseMenu();
+        return;
+    }
+
+    if (GetPadReplayState() == REPLAY_MODE_PLAYBACK)
+    {
+        if ((PAD_Read() & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_START | PAD_BUTTON_X | PAD_BUTTON_Y)) != 0 || CheckAnyTouchForSailDemoPlayer())
+            CreateSailReplayPauseMenu();
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, lr}
@@ -6569,6 +8344,7 @@ _0215EF84:
 #endif
 }
 
+// Called by the model renderer while the boat is drawn, to turn the parts of the model that move.
 NONMATCH_FUNC void SailPlayer__BoatRenderCallback(NNSG3dRS *rs)
 {
     // https://decomp.me/scratch/zlugs -> 99.03%
@@ -6726,10 +8502,21 @@ _0215F130:
 #endif
 }
 
+// Sits the ship on the sea's surface, and lets it bob back up after a landing.
 NONMATCH_FUNC void SailPlayer__Func_215F154(StageTask *work)
 {
 #ifdef NON_MATCHING
+    SailPlayer *worker = GetStageTaskWorker(work, SailPlayer);
 
+    if (worker->shipType != SHIP_BOAT && worker->field_1D0 != 0)
+    {
+        worker->dword1D4 = ObjDiffSet(worker->dword1D4, 0, worker->field_1D0, 2, 0, 0x20);
+        if (worker->dword1D4 == 0)
+            worker->field_1D0 = 0;
+    }
+
+    work->position.y = GetSailSeaSurfacePosition(&work->position);
+    work->position.y += worker->dword1D4;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}

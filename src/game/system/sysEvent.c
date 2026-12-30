@@ -30,7 +30,10 @@
 #include <seaMap/seaMapCutscene.h>
 #include <seaMap/seaMapTraining.h>
 #include <menu/vsMenu.h>
+#include <menu/vikingCupMenu.h>
 #include <menu/stageClear.h>
+#include <menu/timeAttackMenu.h>
+#include <menu/mainMenu.h>
 #include <menu/vsStageClear.h>
 #include <contest/contestManager.h>
 
@@ -39,10 +42,7 @@
 // --------------------
 
 // Note: function params not decompiled yet! these are just here for the addresses!
-NOT_DECOMPILED void TimeAttackMenu__Create(void);
 NOT_DECOMPILED void VSLobbyMenu__Create(void);
-NOT_DECOMPILED void MainMenu__Create(void);
-NOT_DECOMPILED void VikingCupMenu__Create(void);
 
 // --------------------
 // FUNCTION DECLS

@@ -169,7 +169,7 @@ NONMATCH_FUNC void TitleCard__InitAnimators(TitleCard *work)
 
         {
             .animID   = TITLECARD_ANI_GO_TEXT,
-            .oamOrder = SPRITE_ORDER_2,
+            .oamOrder = SPRITE_ORDER_0,
             .flags    = 0x77,
         },
     };
@@ -177,7 +177,7 @@ NONMATCH_FUNC void TitleCard__InitAnimators(TitleCard *work)
     static TitleCardAnimConfig actBannerConfig[] = {
         {
             .animID   = TITLECARD_STAGEANI_SUBTITLE,
-            .oamOrder = SPRITE_ORDER_2,
+            .oamOrder = SPRITE_ORDER_0,
             .flags    = 0x79,
         },
 
@@ -191,14 +191,14 @@ NONMATCH_FUNC void TitleCard__InitAnimators(TitleCard *work)
     static TitleCardAnimConfig nameplateConfig[] = {
         {
             .animID   = TITLECARD_STAGEANI_NAMEPLATE,
-            .oamOrder = SPRITE_ORDER_2,
-            .flags    = 0x79,
+            .oamOrder = SPRITE_ORDER_1,
+            .flags    = 0x77,
         },
 
         {
             .animID   = TITLECARD_STAGEANI_ZONEICON,
-            .oamOrder = SPRITE_ORDER_2,
-            .flags    = 0x79,
+            .oamOrder = SPRITE_ORDER_0,
+            .flags    = 0x78,
         },
     };
 

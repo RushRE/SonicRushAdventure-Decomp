@@ -304,7 +304,7 @@ void CViTalkSailPrompt::Main_SelectionActive(void)
 
     FontWindowAnimator__Draw(&work->fontWindowAnimator);
     FontAnimator__Draw(&work->fontAnimator);
-    FontWindowMWControl__CallWindowFunc2(&work->fontWindowMWControl);
+    FontWindowMWControl__DrawSprites(&work->fontWindowMWControl);
 
     if (!didAction)
         AnimatorSprite__DrawFrame(&work->aniCursor);
@@ -325,7 +325,7 @@ void CViTalkSailPrompt::Main_MadeChoice(void)
     AnimatorSprite__ProcessAnimationFast(&work->aniCursor);
     FontWindowAnimator__Draw(&work->fontWindowAnimator);
     FontAnimator__Draw(&work->fontAnimator);
-    FontWindowMWControl__CallWindowFunc2(&work->fontWindowMWControl);
+    FontWindowMWControl__DrawSprites(&work->fontWindowMWControl);
 
     work->timer++;
     if (work->timer >= 16)

@@ -348,24 +348,33 @@ NONMATCH_FUNC void BouncyMushroom_OnDefend(OBS_RECT_WORK *rect1, OBS_RECT_WORK *
     Player__Action_MushroomBounce(player, bounceX, -FLOAT_TO_FX32(5.5), mapObject->left);
     Player__Action_AllowTrickCombos(player, &mushroom->gameWork);
 
-    u32 type = mapObject->id - MAPOBJECT_81;
+    u32 type = mushroom->gameWork.mapObject->id - MAPOBJECT_81; // read again, after the calls
 
-    fx32 spawnX   = mushroom->gameWork.objWork.position.x + sPuffParticleConfig[type].x;
-    fx32 spawnY   = mushroom->gameWork.objWork.position.y + sPuffParticleConfig[type].y;
-    fx32 velX     = sPuffParticleConfig[type].field_10;
-    fx32 velY     = sPuffParticleConfig[type].field_14;
-    fx32 field_20 = sPuffParticleConfig[type].field_20;
-    fx32 field_22 = sPuffParticleConfig[type].field_22;
+    // read from the table: with its values folded into the code, a step that is 0 in every row is lost
+    const volatile struct BouncyMushroomUnknown *config = &sPuffParticleConfig[type];
+
+    fx32 spawnX   = mushroom->gameWork.objWork.position.x + config->x;
+    fx32 spawnY   = mushroom->gameWork.objWork.position.y + config->y;
+    fx32 velX     = config->field_10;
+    fx32 velY     = config->field_14;
+    fx32 field_20 = config->field_20; // random spread across, as a mask
+    fx32 field_22 = config->field_22; // and down
+    fx32 stepX    = config->field_8;
+    fx32 stepVelX = config->field_18;
+    fx32 stepY    = config->field_C;
+    fx32 stepVelY = config->field_1C;
 
     for (s32 i = 0; i < 5; i++)
     {
-        u16 rand = mtMathRand();
-        EffectBouncyMushroomPuff__Create(spawnX + FX32_FROM_WHOLE((field_20 & rand) - (field_20 >> 1)), spawnY + FX32_FROM_WHOLE((field_22 & rand) - (field_22 >> 1)), velX, velY);
+        // down is drawn first; the original takes half of the spread across from it too
+        fx32 puffY = spawnY + FX32_FROM_WHOLE((field_22 & mtMathRand()) - (field_20 >> 1));
+        fx32 puffX = spawnX + FX32_FROM_WHOLE((field_20 & mtMathRand()) - (field_20 >> 1));
+        EffectBouncyMushroomPuff__Create(puffX, puffY, velX, velY);
 
-        spawnX += sPuffParticleConfig[type].field_8;
-        velX += sPuffParticleConfig[type].field_18;
-        spawnY += sPuffParticleConfig[type].field_C;
-        velY += sPuffParticleConfig[type].field_1C;
+        spawnX += stepX;
+        velX += stepVelX;
+        spawnY += stepY;
+        velY += stepVelY;
     }
 #else
     // clang-format off

@@ -94,27 +94,27 @@ Static arm9
     
     ## GAME CORE ##
     Object src/game/file/archiveFile.o
-    Object asm/unknown/unknown204BE48.o
+    Object src/game/util/tweenTask.o
     Object src/game/graphics/spriteUnknown.o
-    Object asm/game/graphics/backgroundUnknown.o
+    Object src/game/graphics/tilePixels.o
     Object src/game/file/bundleFileUnknown.o
-    Object asm/unknown/unknown2051334.o
+    Object src/game/math/interpolate.o
     Object src/game/file/fileUnknown.o
     Object src/game/graphics/bankUnknown.o
-    Object asm/game/text/fontDMAControl.o
-    Object asm/game/text/fontFile.o
-    Object asm/game/text/MPC.o
-    Object asm/game/text/messageController.o
-    Object asm/game/text/fontWindowAnimatorUnknown.o
-    Object asm/game/unknown/unknown2056570.o
-    Object asm/game/unknown/unknown2056C5C.o
+    Object src/game/text/fontDMAControl.o
+    Object src/game/text/fontFile.o
+    Object src/game/text/mpc.o
+    Object src/game/text/messageController.o
+    Object src/game/text/fontWindowFrame.o
+    Object src/game/graphics/tileCanvas.o
+    Object src/game/graphics/spritePicture.o
     Object src/game/system/threadWorker.o
-    Object asm/game/text/fontWindow.o
-    Object asm/game/text/fontAnimatorCore.o
-    Object asm/game/text/fontAnimator.o
-    Object asm/game/text/fontField9C.o
-    Object asm/game/text/fontWindowAnimator.o
-    Object asm/game/text/fontWindowMWControl.o
+    Object src/game/text/fontWindow.o
+    Object src/game/text/fontAnimatorCore.o
+    Object src/game/text/fontAnimator.o
+    Object src/game/text/fontRect.o
+    Object src/game/text/fontWindowAnimator.o
+    Object src/game/text/fontWindowMWControl.o
     Object src/game/cutscene/script.o
     Object src/game/file/compressedFile.o
     Object src/game/save/saveGameProgress.o
@@ -130,11 +130,11 @@ Static arm9
     Object src/network/vsRoomManager.o
     Object src/sail/sailInitEvent.o
     Object src/game/save/corruptSaveWarning.o
-    Object asm/game/save/saveSpriteButton.o
+    Object src/game/util/confirmDialog.o
     Object src/game/save/saveManager.o
     Object src/game/save/saveInitManager.o
     Object src/game/save/saveInitMessage.o
-    Object asm/game/unknown/unknown2066510.o
+    Object src/game/math/vecMath.o
     Object src/network/wirelessManager.o
     Object src/network/wirelessManager_1.o
     Object src/network/wh.o
@@ -562,8 +562,8 @@ Overlay Boss1
     Object asm/stage/boss/boss2_vars_rodata.o
     Object asm/stage/boss/boss3_vars.o
     Object src/stage/boss/boss3.o
-    Object asm/stage/boss/boss4.o
-    Object asm/stage/boss/boss5.o
+    Object src/stage/boss/boss4.o
+    Object src/stage/boss/boss5.o
 }
 
 # Overlay02/Boss2 => Bosses (Z6, Z7, Final)
@@ -576,34 +576,52 @@ Overlay Boss2
     Object src/stage/boss/bossFX2.o
     
     ## BOSSES ##
-    Object asm/stage/boss/boss6.o
-    Object asm/stage/boss/boss7.o
-    Object asm/stage/boss/bossF.o
+    Object asm/stage/boss/boss6_vars.o
+    Object src/stage/boss/boss6Stage.o
+    Object src/stage/boss/boss6Boss.o
+    Object src/stage/boss/boss6Platform.o
+    Object src/stage/boss/boss6Foes.o
+    Object asm/stage/boss/boss7_vars.o
+    Object src/stage/boss/boss7Stage.o
+    Object src/stage/boss/boss7StageState.o
+    Object src/stage/boss/boss7Saw.o
+    Object src/stage/boss/boss7Whisker.o
+    Object src/stage/boss/boss7Rocket.o
+    Object src/stage/boss/boss7Flames.o
+    Object src/stage/boss/boss7Johnny.o
+    Object src/stage/boss/boss7Moves.o
+    Object asm/stage/boss/bossF_vars.o
+    Object src/stage/boss/bossFStage.o
+    Object src/stage/boss/bossFBoss.o
+    Object src/stage/boss/bossFArms.o
+    Object src/stage/boss/bossFShipCannon.o
+    Object src/stage/boss/bossFGuard.o
+    Object src/stage/boss/bossFShots.o
 }
 
 # Overlay03/Menus1 => Menus and UI (common)
 Overlay Menus1
 {
     After arm9
-    Object asm/menu/mainMenu_thumb.o                # thumb code
-    Object asm/menu/mainMenu_arm.o                  # arm code
-    Object asm/menu/stageClear.o                    # thumb code
-    Object asm/menu/vsStageClear.o                  # thumb code
-    Object asm/menu/stageSelectMenu.o               # thumb code
-    Object asm/menu/characterSelectMenu.o           # thumb code
-    Object asm/menu/vsStageSelectMenu.o             # thumb code
-    Object asm/menu/vsCharacterSelectMenu.o         # thumb code
-    Object asm/menu/vsState.o                       # thumb code
-    Object asm/menu/vsLobbyMenu.o                   # thumb code
+    Object src/menu/mainMenu.o                      # thumb code
+    Object src/menu/menuBackground.o                  # arm code
+    Object src/menu/stageClear.o                    # thumb code
+    Object src/menu/vsStageClear.o                  # thumb code
+    Object src/menu/stageSelectMenu.o               # thumb code
+    Object src/menu/characterSelectMenu.o           # thumb code
+    Object src/menu/vsStageSelectMenu.o             # thumb code
+    Object src/menu/vsCharacterSelectMenu.o         # thumb code
+    Object src/menu/vsState.o                       # thumb code
+    Object src/menu/vsLobbyMenu.o                   # thumb code
     Object asm/menu/friendCodeMenu.o                # thumb code
-    Object asm/menu/vsMenu_thumb_0.o                # thumb code
-    Object asm/menu/vsMenu_arm.o                    # arm code
-    Object asm/menu/vsMenu_thumb_1.o                # thumb code
-    Object asm/menu/stageSelectUnknown.o            # thumb code
-    Object asm/menu/vsConnectionMenuUnknown.o       # thumb code
-    Object asm/menu/vsConnectionMenu.o              # thumb code
-    Object asm/menu/timeAttackMenu.o                # thumb code
-    Object asm/menu/timeAttackRankList.o            # thumb code
+    Object src/menu/vsMenu.o                # thumb code
+    Object src/menu/vsMenu_arm.o                    # arm code
+    Object src/menu/vsMenu_thumb_1.o                # thumb code
+    Object src/menu/menuButtonList.o            # thumb code
+    Object src/menu/vsConnectionMenuText.o       # thumb code
+    Object src/menu/vsConnectionMenu.o              # thumb code
+    Object src/menu/timeAttackMenu.o                # thumb code
+    Object src/menu/timeAttackRankList.o            # thumb code
     Object src/seaMap/seaMapChartCourseMenu.o
     Object src/seaMap/seaMapCutscene.o
     Object src/seaMap/seaMapTraining.o
@@ -614,8 +632,8 @@ Overlay Menus1
     Object asm/menu/leaderboardWorker_vars.o
     Object src/network/leaderboardWorker.o
     Object asm/menu/timeAttackLeaderboardsMenu.o    # arm code
-    Object asm/menu/timeAttackRecordsMenu.o         # thumb code
-    Object asm/menu/vikingCupMenu.o                 # arm code
+    Object src/menu/timeAttackRecordsMenu.o         # thumb code
+    Object src/menu/vikingCupMenu.o                 # arm code
     Object src/menu/connectionStatusIcon.o
     Object src/menu/menuHelpers.o
 }
@@ -714,18 +732,20 @@ Overlay Sail
     Object asm/sail/sailPlayer_vars_rodata.o
     Object src/sail/sailCamera.o
     Object src/sail/sailSea.o
-    Object asm/sail/sailEffects.o
+    Object src/sail/sailEffects.o
     Object asm/sail/sailCommonObjects_vars.o
     Object src/sail/sailCommonObjects.o
-    Object asm/sail/sailJetObjects.o
-    Object asm/sail/sailHUD.o
-    Object asm/sail/sailRampTrick.o
+    Object src/sail/sailJetObjects.o
+    Object src/sail/sailHUDText.o
+    Object src/sail/sailMessage.o
+    Object src/sail/sailHUD.o
+    Object src/sail/sailRampTrick.o
     Object src/sail/sailPauseMenu.o
-    Object asm/sail/sailSailerObjects.o
-    Object asm/sail/sailSubObjects.o
-    Object asm/sail/sailHoverObjects.o
+    Object src/sail/sailSailerObjects.o
+    Object src/sail/sailSubObjects.o
+    Object src/sail/sailHoverObjects.o
     Object src/sail/sailRival.o
-    Object asm/sail/sailJetRaceHUD.o
+    Object src/sail/sailJetRaceHUD.o
     Object src/sail/sailTraining.o
     Object src/sail/sailInputPrompts.o
     Object src/sail/sailDemoPlayer.o

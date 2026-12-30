@@ -1,4 +1,3 @@
-
 #ifndef RUSH_FONTWINDOW_H
 #define RUSH_FONTWINDOW_H
 
@@ -11,40 +10,51 @@ extern "C"
 #endif
 
 // --------------------
+// ENUMS
+// --------------------
+
+enum FontWindowArchive_
+{
+    FONTWINDOW_ARCHIVE_WIN_SIMPLE, // the simple windows
+    FONTWINDOW_ARCHIVE_MW_FRAME,   // the windows with a frame, a background and an animated palette for each
+
+    FONTWINDOW_ARCHIVE_COUNT,
+};
+
+// --------------------
 // STRUCTS
 // --------------------
 
+// A font and what the windows its text goes in are made of
 typedef struct FontWindow_
 {
     FontFile font;
     void *fontFileData;
     const char *filePath;
     u16 dmaID;
-    char field_96;
-    char field_97;
     FontDMAControl dmaControl;
-    void *archives[2];
+    void *archives[FONTWINDOW_ARCHIVE_COUNT];
 } FontWindow;
 
 // --------------------
 // FUNCTIONS
 // --------------------
 
-NOT_DECOMPILED void FontWindow__Init(FontWindow *work);
-NOT_DECOMPILED void FontWindow__LoadFromMemory(FontWindow *work, void *fontData, BOOL loadWinSimple);
-NOT_DECOMPILED void FontWindow__LoadFromFile(FontWindow *work, const char *path, u32 mode, BOOL loadWinSimple);
-NOT_DECOMPILED void FontWindow__Load_mw_frame(FontWindow *work);
-NOT_DECOMPILED void FontWindow__Release(FontWindow *work);
-NOT_DECOMPILED void FontWindow__LoadFromFile2(FontWindow *work, const char *path, u32 mode);
-NOT_DECOMPILED void FontWindow__Clear(FontWindow *work);
-NOT_DECOMPILED void FontWindow__LoadWinSimple(FontWindow *window);
-NOT_DECOMPILED void FontWindow__SetDMA(FontWindow *result, u16 id);
-NOT_DECOMPILED void FontWindow__PrepareSwapBuffer(FontWindow *work);
-NOT_DECOMPILED void *FontWindow__GetFont(FontWindow *result);
-NOT_DECOMPILED FontDMAControl *FontWindow__Func_20582AC(FontWindow *work);
-NOT_DECOMPILED void *FontWindow__GetFileFromArchive(FontWindow *work, u32 archiveID, u32 fileID);
-NOT_DECOMPILED void *FontWindow__GetMWBackground(FontWindow *work, u32 fileID);
-NOT_DECOMPILED void *FontWindow__GetMWPaletteAnimation(FontWindow *work, u32 id);
+void FontWindow__Init(FontWindow *work);
+void FontWindow__LoadFromMemory(FontWindow *work, void *fontData, BOOL loadWinSimple);
+void FontWindow__LoadFromFile(FontWindow *work, const char *path, u32 mode, BOOL loadWinSimple);
+void FontWindow__Load_mw_frame(FontWindow *work);
+void FontWindow__Release(FontWindow *work);
+void FontWindow__SetFontFile(FontWindow *work, const char *path, u32 mode);
+void FontWindow__Clear(FontWindow *work);
+void FontWindow__LoadWinSimple(FontWindow *work);
+void FontWindow__SetDMA(FontWindow *work, u16 id);
+void FontWindow__PrepareSwapBuffer(FontWindow *work);
+void *FontWindow__GetFont(FontWindow *work);
+FontDMAControl *FontWindow__GetDMAControl(FontWindow *work);
+void *FontWindow__GetFileFromArchive(FontWindow *work, u32 archiveID, u32 fileID);
+void *FontWindow__GetMWBackground(FontWindow *work, u32 id);
+void *FontWindow__GetMWPaletteAnimation(FontWindow *work, u32 id);
 
 #ifdef __cplusplus
 }

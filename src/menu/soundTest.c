@@ -11,7 +11,7 @@
 #include <game/save/saveGame.h>
 #include <game/text/fontAnimator.h>
 #include <hub/dockCommon.h>
-#include <game/graphics/backgroundUnknown.h>
+#include <game/graphics/tilePixels.h>
 
 // resources
 #include <resources/narc/dmsou_lz7.h>
@@ -117,16 +117,12 @@ static const char *sSndArcFolderTable[] = {
     "snd/z52/", "snd/z5b/", "snd/z61/", "snd/z62/", "snd/z6b/", "snd/z71/", "snd/z72/", "snd/z7b/", "snd/z91/", "snd/zfb/",
 };
 
-NOT_DECOMPILED const u16 SoundTest__touchAreaTable[5];
-NOT_DECOMPILED const u16 _02161912[24];
-NOT_DECOMPILED const struct SoundTestAnimConfig _02161942[12];
+#ifdef NON_MATCHING
+const u16 SoundTest__touchAreaTable[5] = { 1, 2, 3, 4, 11 };
 
-/*
-static const u16 SoundTest__touchAreaTable[5] = { 1, 2, 3, 4, 11 };
+const u16 SoundTest__drumRowCounts[24] = { 5, 3, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 5 };
 
-static const u16 _02161912[24] = { 5, 3, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 5 };
-
-static const struct SoundTestAnimConfig _02161942[12] = {
+const struct SoundTestAnimConfig _02161942[12] = {
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_TRACK_NUM_BG, .paletteRow = PALETTE_ROW_0, .priority = SPRITE_PRIORITY_3, .order = SPRITE_ORDER_0 },
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_PLAY_BTN_UP, .paletteRow = PALETTE_ROW_1, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_STOP_BTN_UP, .paletteRow = PALETTE_ROW_2, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
@@ -137,15 +133,21 @@ static const struct SoundTestAnimConfig _02161942[12] = {
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_PENDULIM_BG, .paletteRow = PALETTE_ROW_6, .priority = SPRITE_PRIORITY_3, .order = SPRITE_ORDER_8 },
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_PENDULIM_FG, .paletteRow = PALETTE_ROW_6, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
     { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_PENDULIM, .paletteRow = PALETTE_ROW_7, .priority = SPRITE_PRIORITY_3, .order = SPRITE_ORDER_4 },
-    { .resource = SOUNDTEST_SPRITE_RESOURCE_LOCALIZED, .anim = SOUNDTEST_LOC_ANI_LABEL_PLAYING, .paletteRow = PALETTE_ROW_8, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0
-}, { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_BACK_BTN_UP, .paletteRow = PALETTE_ROW_9, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
+    { .resource = SOUNDTEST_SPRITE_RESOURCE_LOCALIZED, .anim = SOUNDTEST_LOC_ANI_LABEL_PLAYING, .paletteRow = PALETTE_ROW_8, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
+    { .resource = SOUNDTEST_SPRITE_RESOURCE_COMMON, .anim = SOUNDTEST_ANI_BACK_BTN_UP, .paletteRow = PALETTE_ROW_9, .priority = SPRITE_PRIORITY_0, .order = SPRITE_ORDER_0 },
 };
+#else
+NOT_DECOMPILED const u16 SoundTest__touchAreaTable[5];
+NOT_DECOMPILED const u16 SoundTest__drumRowCounts[24];
+NOT_DECOMPILED const struct SoundTestAnimConfig _02161942[12];
 
+/*
 FORCE_INCLUDE_ARRAY(const u16, _21619A2, 32,
                     {
                         0, 0x2D8, 4, 0x1C71, 8, 0x1C, 0, 4, 0, 0x10, 0, 0x10, 0, 8, 0, 0x10, 0, 8, 0, 0x30, 0, 0x400, 0, 0x30, 0, 0, 0, 0x20, 0, 7, 0, 0x15,
                     })
 */
+#endif
 
 // --------------------
 // FUNCTION DECLS
@@ -168,7 +170,7 @@ static void DisableSoundTestDraw3D(SoundTest *work);
 static void SetSoundTestKoalaAnim(SoundTest *work, s32 anim);
 static void SoundTest_StateDraw3D_DrawStage(SoundTest *work);
 static void InitSoundTestDrumBG(SoundTest *work);
-static void DrawSoundTestDrumBG(SoundTest *work, u16 id, u16 a3, s16 a4);
+static void DrawSoundTestDrumBG(SoundTest *work, u16 id, u16 digit, s16 fraction);
 static void SetSoundTestTrackNumber(SoundTest *work, s32 selection, BOOL instantChange);
 static void AnimateSoundTestTrackNumber(SoundTest *work);
 static BOOL CheckSoundTestDigitsIdle(SoundTest *work);
@@ -192,7 +194,7 @@ static BOOL CheckSoundTestSongStopped(SoundTest *work);
 static void SoundTest_CaptureCallback(void *bufferL, void *bufferR, u32 len, NNSSndCaptureFormat format, void *arg);
 static void ProcessSoundTestPendulumAngle(SoundTest *work);
 static fx32 GetSoundTestPendulumAngle(SoundTest *work);
-static void ApplySoundTestSongName(SoundTest *work, Unknown2056570 *unknown, const char *name, size_t nameLength, s16 flag);
+static void ApplySoundTestSongName(SoundTest *work, TileCanvas *unknown, const char *name, size_t nameLength, s16 flag);
 static void SetSoundTestSpriteAnimation(AnimatorSprite *animator, void *sprFile, u16 anim, u8 oamPriority, u8 oamOrder, u16 paletteRow);
 static BOOL CheckSoundTestTouchAreaHold(TouchArea *area);
 static BOOL CheckSoundTestTouchAreaRelease(TouchArea *area);
@@ -383,8 +385,8 @@ void SetupSoundTestAssets(SoundTest *work)
     }
 
     work->activeTrackTextRenderer_data = HeapAllocHead(HEAP_USER, 2304);
-    Unknown2056570__Init(&work->activeTrackTextRenderer, GRAPHICS_ENGINE_A, BACKGROUND_2, 0, 4, 20, 24, 3, work->activeTrackTextRenderer_data, 0, 32);
-    Unknown2056570__Func_2056688(&work->activeTrackTextRenderer, 1);
+    TileCanvas__Init(&work->activeTrackTextRenderer, GRAPHICS_ENGINE_A, BACKGROUND_2, 0, 4, 20, 24, 3, work->activeTrackTextRenderer_data, 0, 32);
+    TileCanvas__WriteMappings(&work->activeTrackTextRenderer, 1);
 
     MI_CpuCopy16(FontAnimator__Palettes[1], &((GXRgb *)VRAM_BG_PLTT)[17], sizeof(FontAnimator__Palettes[1]));
 
@@ -450,8 +452,8 @@ void SetupSoundTestBackgrounds(SoundTest *work)
     }
 
     work->selectedTrackTextRenderer_data = HeapAllocHead(HEAP_USER, 2304);
-    Unknown2056570__Init(&work->selectedTrackTextRenderer, GRAPHICS_ENGINE_B, BACKGROUND_3, 0, 4, 0, 24, 3, work->selectedTrackTextRenderer_data, 0, 32);
-    Unknown2056570__Func_2056688(&work->selectedTrackTextRenderer, 3);
+    TileCanvas__Init(&work->selectedTrackTextRenderer, GRAPHICS_ENGINE_B, BACKGROUND_3, 0, 4, 0, 24, 3, work->selectedTrackTextRenderer_data, 0, 32);
+    TileCanvas__WriteMappings(&work->selectedTrackTextRenderer, 3);
 
     MI_CpuCopy16(FontAnimator__Palettes[1], &((GXRgb *)VRAM_DB_BG_PLTT)[49], sizeof(FontAnimator__Palettes[1]));
 
@@ -537,7 +539,7 @@ void ReleaseSoundTestModels(SoundTest *work)
     MI_CpuClear16(&work->aniSea, sizeof(work->aniSea));
     NNS_G3dResDefaultRelease(work->assets.mdlSea);
 
-    Unknown2056570__Func_2056670(&work->activeTrackTextRenderer);
+    TileCanvas__Release(&work->activeTrackTextRenderer);
 
     if (work->activeTrackTextRenderer_data != NULL)
     {
@@ -571,7 +573,7 @@ void ReleaseSoundTestSprites(SoundTest *work)
         work->unknownPixels = NULL;
     }
 
-    Unknown2056570__Func_2056670(&work->selectedTrackTextRenderer);
+    TileCanvas__Release(&work->selectedTrackTextRenderer);
 
     if (work->selectedTrackTextRenderer_data != NULL)
     {
@@ -686,6 +688,18 @@ void SoundTest_StateDraw3D_DrawStage(SoundTest *work)
     renderCoreGFXControlA.bgPosition[BACKGROUND_3].y = 31;
 }
 
+#ifdef NON_MATCHING
+#define SOUNDTEST_DRUM_WIDTH        16  // the drum of a digit, in pixels
+#define SOUNDTEST_DRUM_HEIGHT       24  // and the rows of it that are drawn
+#define SOUNDTEST_DRUM_TILE_X       13  // where the first of the three is, in tiles
+#define SOUNDTEST_DRUM_TILE_Y       9
+#define SOUNDTEST_DRUM_SOURCE_ROWS  40  // rows of the picture that a drum shows, squeezed at its top and its bottom
+#define SOUNDTEST_DRUM_DIGIT_HEIGHT 18  // from a digit to the next one in the picture
+#define SOUNDTEST_DRUM_DIGIT_ZERO_Y 184 // where the 0 is in the picture: the digits go up from there
+#define TILE_PIXELS                 8   // the side of a tile
+#define TILE_ROWS                   8   // the rows of a tile of 16 colors, one u32 each
+#endif
+
 NONMATCH_FUNC void InitSoundTestDrumBG(SoundTest *work)
 {
     // https://decomp.me/scratch/IX4im -> 93.23%
@@ -695,23 +709,21 @@ NONMATCH_FUNC void InitSoundTestDrumBG(SoundTest *work)
     u16 *mappings = HeapAllocHead(HEAP_USER, BG_DISPLAY_FULL_WIDTH * BG_DISPLAY_SINGLE_HEIGHT * sizeof(GXScrFmtText));
     MI_CpuFill16(mappings, VRAM_SCRFMT_TEXT(0x000, 0, 0, PALETTE_ROW_1), BG_DISPLAY_FULL_WIDTH * BG_DISPLAY_SINGLE_HEIGHT * sizeof(GXScrFmtText));
 
-    u16 tile = 1;
-    s32 v6   = 13;
+    // The three drums side by side, each one with its tiles from left to right and from top to bottom
+    u16 tile   = 1;
+    s32 startX = SOUNDTEST_DRUM_TILE_X;
     for (s32 i = 0; i < 3; i++)
     {
-        for (s32 x = 0; x < 3; x++)
+        for (s32 y = 0; y < SOUNDTEST_DRUM_HEIGHT / TILE_PIXELS; y++)
         {
-            for (s32 y = 0; y < 2; y++)
+            for (s32 x = 0; x < SOUNDTEST_DRUM_WIDTH / TILE_PIXELS; x++)
             {
-                u32 v10 = (x + 9) << 5;
-                u32 v9  = (y + v6);
-
-                mappings[v10 + (v9 >> 1)] = GX_SCRFMT_TEXT(tile, 0, 0, PALETTE_ROW_1);
+                mappings[(y + SOUNDTEST_DRUM_TILE_Y) * BG_DISPLAY_FULL_WIDTH + (x + startX)] = VRAM_SCRFMT_TEXT(tile, 0, 0, PALETTE_ROW_1);
                 tile++;
             }
         }
 
-        v6 += 2;
+        startX += SOUNDTEST_DRUM_WIDTH / TILE_PIXELS;
     }
     DC_StoreRange(mappings, BG_DISPLAY_FULL_WIDTH * BG_DISPLAY_SINGLE_HEIGHT * sizeof(GXScrFmtText));
     Mappings__LoadUnknown(mappings, 0, 0, 32, FALSE, MAPPINGS_MODE_TEXT_256x256_B, 0, 1, 0, 0, BG_DISPLAY_FULL_WIDTH, BG_DISPLAY_SINGLE_HEIGHT);
@@ -832,10 +844,73 @@ _0215D734:
 #endif
 }
 
-NONMATCH_FUNC void DrawSoundTestDrumBG(SoundTest *work, u16 id, u16 a3, s16 a4)
+#ifdef NON_MATCHING
+// Eight pixels of 16 colors with 'shade' added to the ones of color 1. A pair with any other color stays as it is.
+RUSH_INLINE u32 ShadeDrumPixels(u32 pixels, u32 shade)
+{
+    for (s32 i = 0; i < 32; i += 8)
+    {
+        switch ((pixels >> i) & 0xFF)
+        {
+            case 0x01:
+                pixels += shade << i;
+                break;
+
+            case 0x10:
+                pixels += shade << (i + 4);
+                break;
+
+            case 0x11:
+                pixels += (shade | shade << 4) << i;
+                break;
+        }
+    }
+
+    return pixels;
+}
+#endif
+
+NONMATCH_FUNC void DrawSoundTestDrumBG(SoundTest *work, u16 id, u16 digit, s16 fraction)
 {
 #ifdef NON_MATCHING
+    const u8 *pixels = GetBackgroundPixels(work->assets.bgDrumValue)->data;
 
+    u16 srcY = SOUNDTEST_DRUM_DIGIT_ZERO_Y - SOUNDTEST_DRUM_DIGIT_HEIGHT * digit - FX32_TO_WHOLE(SOUNDTEST_DRUM_DIGIT_HEIGHT * fraction);
+    TilePixels__Copy(pixels, SOUNDTEST_DRUM_WIDTH / TILE_PIXELS, 0, srcY, SOUNDTEST_DRUM_WIDTH, SOUNDTEST_DRUM_SOURCE_ROWS, work->unknownPixels, SOUNDTEST_DRUM_WIDTH / TILE_PIXELS, 0, 0, 0);
+
+    u32 *dst   = work->drumPixels[id];
+    u32 *src   = work->unknownPixels;
+    u16 srcRow = 0;
+
+    for (s32 row = 0; row < SOUNDTEST_DRUM_HEIGHT; row++)
+    {
+        // A row of the drum has one or more rows of the picture on top of each other: the edges are seen at an angle.
+        s32 rowCount = SoundTest__drumRowCounts[row];
+        u32 left     = 0;
+        u32 right    = 0;
+        for (s32 i = 0; i < rowCount; i++)
+        {
+            left |= src[0];
+            right |= src[TILE_ROWS];
+
+            src++;
+            if (srcRow % TILE_ROWS == TILE_ROWS - 1)
+                src += TILE_ROWS;
+            srcRow++;
+        }
+
+        // and is darker the further it is from the middle
+        u32 shade = row < SOUNDTEST_DRUM_HEIGHT / 2 ? SOUNDTEST_DRUM_HEIGHT / 2 - 1 - row : row - SOUNDTEST_DRUM_HEIGHT / 2;
+
+        dst[0]         = ShadeDrumPixels(left, shade);
+        dst[TILE_ROWS] = ShadeDrumPixels(right, shade);
+
+        dst++;
+        if (row % TILE_ROWS == TILE_ROWS - 1)
+            dst += TILE_ROWS;
+    }
+
+    work->queueDrumPixels = TRUE;
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, lr}
@@ -866,14 +941,14 @@ NONMATCH_FUNC void DrawSoundTestDrumBG(SoundTest *work, u16 id, u16 a3, s16 a4)
 	add r0, r0, #4
 	mov r3, r3, lsr #0x10
 	str r2, [sp, #0x18]
-	bl BackgroundUnknown__CopyPixels
+	bl TilePixels__Copy
 	add r0, r4, r5, lsl #2
 	mov lr, #0
 	ldr r2, [r0, #0xb58]
 	ldr r1, [r4, #0xb68]
 	mov r0, lr
 _0215D8CC:
-	ldr r3, =_02161912
+	ldr r3, =SoundTest__drumRowCounts
 	mov r5, r0, lsl #1
 	ldrh r9, [r3, r5]
 	mov ip, #0
@@ -1188,7 +1263,7 @@ void SetSoundTestSelectedSongName(SoundTest *work)
     size_t length     = GetSoundTestSongTitleLength(work->soundTest, work->selection);
 
     ApplySoundTestSongName(work, &work->selectedTrackTextRenderer, title, length, 3);
-    Unknown2056570__Func_2056B8C(&work->selectedTrackTextRenderer);
+    TileCanvas__UploadAll(&work->selectedTrackTextRenderer);
 }
 
 void InitSoundTestTouchAreas(SoundTest *work, BOOL disableInteractions)
@@ -1515,7 +1590,7 @@ void PlaySoundTestSong(SoundTest *work, u16 trackID)
     if (trackID != work->curSongID)
     {
         ApplySoundTestSongName(work, &work->activeTrackTextRenderer, GetSoundTestSongTitle(config, trackID), GetSoundTestSongTitleLength(config, trackID), 1);
-        Unknown2056570__Func_2056B8C(&work->activeTrackTextRenderer);
+        TileCanvas__UploadAll(&work->activeTrackTextRenderer);
     }
 
     work->curSongID      = trackID;
@@ -1655,9 +1730,9 @@ fx32 GetSoundTestPendulumAngle(SoundTest *work)
     return angle;
 }
 
-void ApplySoundTestSongName(SoundTest *work, Unknown2056570 *unknown, const char *name, size_t nameLength, s16 flag)
+void ApplySoundTestSongName(SoundTest *work, TileCanvas *unknown, const char *name, size_t nameLength, s16 flag)
 {
-    Unknown2056570__Func_205683C(unknown);
+    TileCanvas__Clear(unknown);
 
     if (nameLength != 0)
     {
@@ -1665,7 +1740,7 @@ void ApplySoundTestSongName(SoundTest *work, Unknown2056570 *unknown, const char
 
         MI_CpuCopy8(name, nameBuffer, nameLength);
         nameBuffer[nameLength] = '\0';
-        FontFile__Func_2053010(&work->fontFile, 0, 0, unknown, 96, flag, 0, 0, 8, 0, nameBuffer);
+        FontFile__PrintOnCanvas(&work->fontFile, 0, 0, unknown, 96, flag, 0, 0, 8, 0, nameBuffer);
 
         HeapFree(HEAP_DTCM, nameBuffer);
     }

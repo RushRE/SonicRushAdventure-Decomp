@@ -306,9 +306,10 @@ NONMATCH_FUNC void ObjDraw__PaletteTex__Init(NNSG3dResFileHeader *fileData, Pale
     paletteTex->palettePtr2 = (u16 *)HeapAllocHead(HEAP_USER, NNS_G3dPlttGetRequiredSize(paletteTex->texture));
 
     u32 id    = Asset3DSetup_GetPaletteFromIndex(paletteTex->texture, 0) >> 14;
-    u8 *addr  = (u8 *)VRAMSystem__GetTexturePaletteAddr(id);
+    u8 *addr  = (u8 *)VRAMSystem__GetTexturePaletteAddr((u8)id);
     void *dst = &addr[Asset3DSetup_GetPaletteFromIndex(paletteTex->texture, 0) + -0x4000 * id];
-    MI_CpuCopy8(dst, paletteTex->palettePtr2, NNS_G3dPlttGetRequiredSize(paletteTex->texture));
+    u32 size  = NNS_G3dPlttGetRequiredSize(paletteTex->texture);
+    MI_CpuCopy8(dst, paletteTex->palettePtr2, size);
 
     GX_SetBankForTexPltt(sTexPltt);
 #else
@@ -377,7 +378,7 @@ void ObjDraw__PaletteTex__Process(PaletteTexture *paletteTex, s16 iR, s16 iG, s1
                              VRAMKEY_TO_KEY(Asset3DSetup_GetPaletteFromIndex(paletteTex->texture, 0)));
 }
 
-u8 ObjDrawGetRowForID(u8 id)
+u8 ObjDrawGetRowForID(s16 id)
 {
     u16 managedRowStart = sObjDrawManager.managedRowStart;
     u16 managedRowEnd   = sObjDrawManager.managedRowEnd;
@@ -398,12 +399,12 @@ u8 ObjDrawGetRowForID(u8 id)
     return 0;
 }
 
-NONMATCH_FUNC GXRgb *ObjDrawGetPaletteForID(u8 id)
+NONMATCH_FUNC GXRgb *ObjDrawGetPaletteForID(s16 id)
 {
     // https://decomp.me/scratch/92sZN -> 58.93%
 #ifdef NON_MATCHING
-    u16 managedRowStart = sObjDrawManager.managedRowStart;
-    u16 managedRowEnd   = sObjDrawManager.managedRowEnd;
+    s32 managedRowStart = sObjDrawManager.managedRowStart;
+    s32 managedRowEnd   = sObjDrawManager.managedRowEnd;
     if ((id & OBJDRAW_SPRITE_FLAG_USE_ENGINE_B) != 0)
     {
         managedRowStart += 16;
@@ -422,14 +423,14 @@ NONMATCH_FUNC GXRgb *ObjDrawGetPaletteForID(u8 id)
     if (i == managedRowEnd)
         return NULL;
 
-    s8 row = (u8)(16 * i);
-    if (row < 16)
+    u8 color = (i & 0xF) * 16;
+    if (i < 16)
     {
-        return &((GXRgb *)VRAM_OBJ_PLTT)[row];
+        return &((GXRgb *)VRAM_OBJ_PLTT)[color];
     }
     else
     {
-        return &((GXRgb *)VRAM_DB_OBJ_PLTT)[row];
+        return &((GXRgb *)VRAM_DB_OBJ_PLTT)[color];
     }
 #else
     // clang-format off
@@ -482,18 +483,14 @@ _02075794:
 #endif
 }
 
-NONMATCH_FUNC GXRgb *ObjDraw__GetHWPaletteRow(u8 id)
+NONMATCH_FUNC GXRgb *ObjDraw__GetHWPaletteRow(u16 id)
 {
 #ifdef NON_MATCHING
-    u8 row = id << 4;
-    if (row >= 16)
-    {
-        return &((GXRgb *)VRAM_DB_OBJ_PLTT)[row];
-    }
+    u8 color = (id & 0xF) * 16;
+    if (id >= 16)
+        return &((GXRgb *)VRAM_DB_OBJ_PLTT)[color];
     else
-    {
-        return &((GXRgb *)VRAM_OBJ_PLTT)[row];
-    }
+        return &((GXRgb *)VRAM_OBJ_PLTT)[color];
 #else
     // clang-format off
 	cmp r0, #0x10
@@ -513,10 +510,36 @@ NONMATCH_FUNC GXRgb *ObjDraw__GetHWPaletteRow(u8 id)
 #endif
 }
 
+#ifdef NON_MATCHING
+RUSH_INLINE s32 BlendChannel(s32 from, s32 to, u16 amount)
+{
+    s32 value = from + ((amount * (to - from)) >> FX32_SHIFT);
+
+    if (value < 0)
+        return 0;
+
+    if (value > GX_RGB_R_MASK)
+        return GX_RGB_R_MASK;
+
+    return value;
+}
+#endif
+
+// Mixes two lists of colors: 0.0 is the first one's, 1.0 the second one's.
 NONMATCH_FUNC void ObjDraw__ChangeColors(GXRgb *colorDst, GXRgb *colorSrc1, GXRgb *colorSrc2, s32 count, u16 tint)
 {
 #ifdef NON_MATCHING
+    for (u16 i = 0; i < count; i++)
+    {
+        GXRgb from = colorSrc1[i];
+        GXRgb to   = colorSrc2[i];
 
+        s32 r = BlendChannel((from & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT, (to & GX_RGB_R_MASK) >> GX_RGB_R_SHIFT, tint);
+        s32 g = BlendChannel((from & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT, (to & GX_RGB_G_MASK) >> GX_RGB_G_SHIFT, tint);
+        s32 b = BlendChannel((from & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT, (to & GX_RGB_B_MASK) >> GX_RGB_B_SHIFT, tint);
+
+        colorDst[i] = GX_RGB(r, g, b);
+    }
 #else
     // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}

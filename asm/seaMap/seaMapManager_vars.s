@@ -19,8 +19,8 @@ SeaMapManager__ZoomInScaleTable: // 0x0210FB28
 _0210FB34:
 	.word 0x00, 0x00, 0x00
 
-.public dword_210FB40
-dword_210FB40: // 0x0210FB40 
+.public SeaMapManager__pixelExpandTable
+SeaMapManager__pixelExpandTable: // 0x0210FB40 
 	.word 0, 0xFF, 0xFF00, 0xFFFF, 0xFF0000, 0xFF00FF, 0xFFFF00
 	.word 0xFFFFFF, 0xFF000000, 0xFF0000FF, 0xFF00FF00, 0xFF00FFFF
 	.word 0xFFFF0000, 0xFFFF00FF, 0xFFFFFF00, 0xFFFFFFFF

@@ -2,6 +2,9 @@
 #define RUSH_BOSS7_H
 
 #include <stage/gameObject.h>
+#include <game/graphics/sprite.h>
+#include <game/input/padInput.h>
+#include <game/stage/bossHelpers.h>
 
 // --------------------
 // CONSTANTS
@@ -13,27 +16,305 @@
 
 typedef struct Boss7Stage_ Boss7Stage;
 typedef struct Boss7_ Boss7;
+typedef struct Boss7Saw_ Boss7Saw;
+typedef struct Boss7Whisker_ Boss7Whisker;
+typedef struct Boss7Johnny_ Boss7Johnny;
+typedef struct Boss7Rocket_ Boss7Rocket;
+typedef struct Boss7Flames_ Boss7Flames;
+
+typedef void (*Boss7WhiskerState)(Boss7Whisker *work);
+typedef void (*Boss7JohnnyState)(Boss7Johnny *work);
+
+typedef void (*Boss7SawState)(Boss7Saw *work);
+typedef void (*Boss7StageState)(Boss7Stage *work);
+typedef void (*Boss7RocketState)(Boss7Rocket *work);
+typedef void (*Boss7FlamesState)(Boss7Flames *work);
 
 // --------------------
 // ENUMS
 // --------------------
 
+// bits of bossFlags in Boss7Whisker and Boss7Johnny
+enum Boss7Flags_
+{
+    BOSS7_FLAG_FALLING     = 1 << 0, // walked or jumped off the ground
+    BOSS7_FLAG_TURN_LEFT   = 1 << 1, // wants to face left once the turn ends
+    BOSS7_FLAG_GUARDING    = 1 << 2, // hits bounce off
+    BOSS7_FLAG_ATTACKING   = 1 << 3, // a player touching it does not push it back
+    BOSS7_FLAG_AI_STOPPED  = 1 << 4, // the computer chooses nothing
+    BOSS7_FLAG_AI_RESTART  = 1 << 5, // the computer starts over
+    BOSS7_FLAG_TEAM_CALLED = 1 << 6, // Whisker asked Johnny to team up
+    BOSS7_FLAG_TEAM_GIVEUP = 1 << 7, // the team attack is to end
+    BOSS7_FLAG_LANDED      = 1 << 8, // Johnny hit the ground during the team attack
+    BOSS7_FLAG_SHOW_EFFECT = 1 << 9, // Johnny's third model is drawn
+};
+
+// Captain Whisker's animations, as Boss7Whisker__SetAction takes them
+enum Boss7WhiskerAction_
+{
+    BOSS7WHISKER_ACTION_STAND,
+    BOSS7WHISKER_ACTION_TURN,
+    BOSS7WHISKER_ACTION_RUN_START,
+    BOSS7WHISKER_ACTION_RUN,
+    BOSS7WHISKER_ACTION_RUN_STOP,
+    BOSS7WHISKER_ACTION_JUMP_START,
+    BOSS7WHISKER_ACTION_JUMP_RISE,
+    BOSS7WHISKER_ACTION_JUMP_APEX,
+    BOSS7WHISKER_ACTION_FALL,
+    BOSS7WHISKER_ACTION_LAND,
+    BOSS7WHISKER_ACTION_HIPATTACK_START,
+    BOSS7WHISKER_ACTION_HIPATTACK_LEAP,
+    BOSS7WHISKER_ACTION_HIPATTACK_TURNOVER,
+    BOSS7WHISKER_ACTION_HIPATTACK_SPIN,
+    BOSS7WHISKER_ACTION_HIPATTACK_DROP_START,
+    BOSS7WHISKER_ACTION_HIPATTACK_DROP,
+    BOSS7WHISKER_ACTION_HIPATTACK_IMPACT,
+    BOSS7WHISKER_ACTION_HIPATTACK_SIT,
+    BOSS7WHISKER_ACTION_HIPATTACK_STAND,
+    BOSS7WHISKER_ACTION_FLAME_START,
+    BOSS7WHISKER_ACTION_FLAME_AIM,
+    BOSS7WHISKER_ACTION_FLAME_HOLD,
+    BOSS7WHISKER_ACTION_FLAME_END,
+    BOSS7WHISKER_ACTION_ROCKET_START,
+    BOSS7WHISKER_ACTION_ROCKET_FIRE,
+    BOSS7WHISKER_ACTION_ROCKET_WAIT,
+    BOSS7WHISKER_ACTION_ROCKET_END,
+    BOSS7WHISKER_ACTION_ROCKETS_START,
+    BOSS7WHISKER_ACTION_ROCKETS_FIRE,
+    BOSS7WHISKER_ACTION_ROCKETS_WAIT,
+    BOSS7WHISKER_ACTION_ROCKETS_END,
+    BOSS7WHISKER_ACTION_UNKNOWN31,
+    BOSS7WHISKER_ACTION_UNKNOWN32,
+    BOSS7WHISKER_ACTION_UNKNOWN33,
+    BOSS7WHISKER_ACTION_HURT_START,
+    BOSS7WHISKER_ACTION_HURT_RISE,
+    BOSS7WHISKER_ACTION_HURT_LAND,
+    BOSS7WHISKER_ACTION_TEAM_WAIT,
+    BOSS7WHISKER_ACTION_TEAM_CATCH,
+    BOSS7WHISKER_ACTION_TEAM_THROW,
+    BOSS7WHISKER_ACTION_TEAM_GUARD,
+};
+
+// Johnny's animations, as Boss7Johnny__SetAction takes them
+enum Boss7JohnnyAction_
+{
+    BOSS7JOHNNY_ACTION_STAND,
+    BOSS7JOHNNY_ACTION_TURN,
+    BOSS7JOHNNY_ACTION_RUN_START,
+    BOSS7JOHNNY_ACTION_RUN,
+    BOSS7JOHNNY_ACTION_RUN_STOP,
+    BOSS7JOHNNY_ACTION_JUMP_START,
+    BOSS7JOHNNY_ACTION_JUMP_RISE,
+    BOSS7JOHNNY_ACTION_LAND,
+    BOSS7JOHNNY_ACTION_DIVE_AIM,
+    BOSS7JOHNNY_ACTION_DIVE,
+    BOSS7JOHNNY_ACTION_HOVER,
+    BOSS7JOHNNY_ACTION_DIVE_LAND,
+    BOSS7JOHNNY_ACTION_DIVE_SIT,
+    BOSS7JOHNNY_ACTION_DIVE_STAND,
+    BOSS7JOHNNY_ACTION_UNKNOWN14,
+    BOSS7JOHNNY_ACTION_UNKNOWN15,
+    BOSS7JOHNNY_ACTION_UNKNOWN16,
+    BOSS7JOHNNY_ACTION_HURT_START,
+    BOSS7JOHNNY_ACTION_HURT_RISE,
+    BOSS7JOHNNY_ACTION_HURT_LAND,
+    BOSS7JOHNNY_ACTION_TEAM_AIM,
+    BOSS7JOHNNY_ACTION_TEAM_FLY,
+    BOSS7JOHNNY_ACTION_TEAM_CAUGHT,
+    BOSS7JOHNNY_ACTION_TEAM_HELD,
+    BOSS7JOHNNY_ACTION_THROWN,
+    BOSS7JOHNNY_ACTION_TEAM_LAND,
+    BOSS7JOHNNY_ACTION_TEAM_SIT,
+    BOSS7JOHNNY_ACTION_TEAM_STAND,
+};
+
 // --------------------
 // STRUCTS
 // --------------------
 
+// the files every object of the fight keeps at hand
+typedef struct Boss7Assets_
+{
+    void *background;                 // the far background of the map
+    NNSG3dResFileHeader *jointAnim;   // of the arena's archive
+    NNSG3dResFileHeader *visAnim;
+} Boss7Assets;
+
+// the fight: runs the camera, the saws and the background, and holds every other object of it
 struct Boss7Stage_
 {
     GameObjectTask gameWork;
-
-    // TODO: fill this out
+    Boss7Assets assets;
+    Boss7Whisker *whisker;
+    Boss7Johnny *johnny;
+    Boss7Rocket *rockets[2];
+    Boss7Flames *flames;
+    Boss7Saw *saws[2];
+    Boss7StageState state;
+    VecFx32 cameraTarget;
+    fx32 cameraDistance;
+    u8 unknown3A0[8]; //? never read or written
+    BossLight lights;
+    u16 rivalTimer;    // frames with one of the two bosses low on health
+    s16 playerBlinkTimer; // the player's, kept while the fight is stopped
+    BOOL introActive;  // set at the start, cleared when the title card is over: the computer presses nothing meanwhile
+    BOOL bgmChanged;
+    BOOL stopped;      // set while the player is taken out of the fight
+    BOOL cameraHeld;   // set while one of the bosses points the camera itself
+    u32 sawCount;
+    u32 sawPlace;      // which of the four places the next saw leaves from
+    BOOL sawsActive;
+    u32 fadeScreen;    // the screen (engine) the defeated pirate is on, the one that is dimmed
+    AnimatorMDL aniStage;
+    u8 unknown544[sizeof(AnimatorMDL)]; //? room for a second model, never touched
+    AnimatorSprite3D aniFlame[10];      // the frames of the flames, shared by all of them
 };
 
-struct Boss7_
+// what a defeated pirate keeps while the screen fades
+typedef struct Boss7DeathFade_
+{
+    GXRgb palette[2][0x100]; // the background's palette as it was, and a second buffer the stage fades
+    u16 blendTimer;
+    u16 fadeTimer;
+    u16 unknown404;
+    u16 brightenTimer;
+    u16 timer;
+} Boss7DeathFade;
+
+// Captain Whisker, run by the computer through the same presses a player would make
+struct Boss7Whisker_
 {
     GameObjectTask gameWork;
+    Boss7Assets assets;
+    Boss7Stage *stage;
+    PadInputState input;          // the presses the body obeys
+    Boss7WhiskerState aiState;    // chooses what to press
+    Boss7WhiskerState state;      // what the body does
+    u16 aiButtons;                // the buttons the computer holds this frame
+    s16 health;
+    u32 bossFlags;                // BOSS7_FLAG_*
+    VecFx32 targetPos;
+    u16 aiTimer;
+    u16 aiJumpTimer;
+    u16 aiGuardTimer;
+    u16 aiShotTimer;
+    u16 aiFlameTimer;
+    u16 aiApproachTimer;
+    u32 aiRange;
+    u32 teamTimer; // how long it waits for Johnny before calling him
+    OBS_RECT_WORK headColliders[3];
+    OBS_RECT_WORK hipColliders[3];
+    s16 shockwaveWidth;
+    u16 turnAngle;
+    u16 spinAngle;
+    u16 hitCooldown;
+    Boss7DeathFade deathFade;
+    FXMatrix43 mtxHip;
+    FXMatrix43 mtxHead;
+    FXMatrix43 mtxElbow[2]; // left and right: the rockets leave from them
+    AnimatorMDL aniBody;
+};
 
-    // TODO: fill this out
+// Johnny, run by the computer through the same presses a player would make
+struct Boss7Johnny_
+{
+    GameObjectTask gameWork;
+    Boss7Assets assets;
+    Boss7Stage *stage;
+    PadInputState input;       // the presses the body obeys
+    Boss7JohnnyState aiState;  // chooses what to press
+    Boss7JohnnyState state;    // what the body does
+    u16 aiButtons;             // the buttons the computer holds this frame
+    s16 health;
+    u32 bossFlags;             // BOSS7_FLAG_*
+    VecFx32 targetPos;
+    u16 aiTimer;
+    u16 aiJumpTimer;
+    u16 aiDiveTimer;
+    u16 aiRestTimer;
+    u16 aiTeamCount;
+    u16 aiAfterTeamTimer;
+    u16 stateTimer;
+    u32 aiRange;
+    u16 aiApproachTimer;
+    OBS_RECT_WORK headColliders[3];
+    OBS_RECT_WORK hipColliders[3];
+    fx32 pitch;
+    u16 turnAngle;
+    u16 hitCooldown;
+    u16 landTimer;
+    u16 sfxCooldown;
+    Boss7DeathFade deathFade;
+    FXMatrix43 mtxHip;
+    FXMatrix43 mtxHead;
+    AnimatorMDL aniBody;
+    AnimatorMDL aniBoard; // what he rides
+    AnimatorMDL aniEffect;
+};
+
+// a rocket one of the bosses fires: it flies at where the player was, then goes back
+struct Boss7Rocket_
+{
+    GameObjectTask gameWork;
+    Boss7Assets assets;
+    Boss7Stage *stage;
+    u32 type; // which of the two places of the launcher
+    Boss7RocketState state;
+    u16 unknown37C; //?
+    u16 homingTimer;
+    VecFx32 targetPos;
+    u32 pitch;
+    FXMatrix33 rotation;
+    AnimatorMDL aniRocket;
+    AnimatorMDL aniFire;
+};
+
+// one of the balls of fire of a stream of flames
+typedef struct Boss7Flame_
+{
+    VecFx32 position;
+    OBS_RECT_WORK collider;
+    fx32 scale;
+    u16 flags;
+    u16 frameTimer;
+    u16 frame;
+} Boss7Flame;
+
+// the stream of fire one of the bosses breathes
+struct Boss7Flames_
+{
+    GameObjectTask gameWork;
+    Boss7Assets assets;
+    Boss7Stage *stage;
+    u32 type; // 0 straight ahead, 1 along the ground
+    Boss7FlamesState state;
+    FXMatrix33 rotation;
+    VecFx32 offset; // from the boss to the mouth of the stream
+    u16 count;
+    u16 timer;
+    BOOL loaded; // set once the frames of the animation are there
+    Boss7Flame flames[15];
+    AnimatorSprite3D *sprites[10];
+};
+
+// a saw blade that rolls along the floor, bouncing off the walls
+struct Boss7Saw_
+{
+    GameObjectTask gameWork;
+    Boss7Stage *stage;
+    Boss7SawState state;
+    s32 type;          // 0 sets off to the left, 1 to the right
+    BOOL stopRequest;  // set by the stage to make it shrink away
+    BOOL finished;     // set once it has shrunk away
+    u32 timer;
+    u32 bounceCount;
+    u16 spin;
+    u16 spinSpeed;
+    fx32 z;
+    fx32 speed;
+    fx32 startSpeed;
+    fx32 scale;
+    AnimatorMDL aniSaw;
 };
 
 // --------------------
@@ -43,415 +324,130 @@ struct Boss7_
 Boss7Stage *Boss7Stage__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
 Boss7 *Boss7__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
 
-GameObjectTask *Boss7Whisker__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
-GameObjectTask *Boss7Rocket__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
-GameObjectTask *Boss7Unknown__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
-GameObjectTask *Boss7Johnny__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
-GameObjectTask *Boss7Saw__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
+Boss7Whisker *Boss7Whisker__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
+Boss7Rocket *Boss7Rocket__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
+Boss7Flames *Boss7Unknown__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
+Boss7Johnny *Boss7Johnny__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
+Boss7Saw *Boss7Saw__Create(MapObject *mapObject, fx32 x, fx32 y, s32 type);
 
-NOT_DECOMPILED void Boss7__LoadAssets(void);
-NOT_DECOMPILED void Boss7__ReadInputs(void);
-NOT_DECOMPILED void Boss7__CheckRivalBattle(void);
-NOT_DECOMPILED void Boss7Stage__HandleCamera(void);
-NOT_DECOMPILED void Boss7Stage__Func_215DEE0(void);
-NOT_DECOMPILED void Boss7Stage__Func_215DFD8(void);
-NOT_DECOMPILED void Boss7Stage__Func_215E0BC(void);
-NOT_DECOMPILED void Boss7Stage__Action_RepelPlayer(void);
-NOT_DECOMPILED void Boss7Stage__Func_215E16C(void);
-NOT_DECOMPILED void Boss7Stage__CheckWhiskerOnGround(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E1B0(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E1EC(void);
-NOT_DECOMPILED void Boss7Stage__Func_215E228(void);
-NOT_DECOMPILED void Boss7Stage__Func_215E260(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E298(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E40C(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E430(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E448(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E460(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E484(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E4A8(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E4CC(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E4F0(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E514(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E538(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E55C(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E6BC(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E6E0(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E6F8(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E71C(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E740(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E758(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E770(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E794(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E7AC(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E7CC(void);
-NOT_DECOMPILED void Boss7Stage__HandleStageBounds(void);
-NOT_DECOMPILED void Boss7Stage__GetWhiskerPhase(void);
-NOT_DECOMPILED void Boss7Stage__GetJohnnyPhase(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215E968(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215E9A0(void);
-NOT_DECOMPILED void Boss7Stage__Func_215E9D8(void);
-NOT_DECOMPILED void Boss7Stage__GetWhiskerHitDamage(void);
-NOT_DECOMPILED void Boss7Stage__GetJohnnyHitDamage(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EA68(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EA84(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EAA0(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EABC(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EAD8(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EB54(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EB70(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EB94(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EC88(void);
-NOT_DECOMPILED void Boss7Stage__Func_215ED7C(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EDFC(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EEEC(void);
-NOT_DECOMPILED void Boss7Stage__WhiskerFunc_215EF0C(void);
-NOT_DECOMPILED void Boss7Stage__JohnnyFunc_215EF2C(void);
-NOT_DECOMPILED void Boss7Whisker__SetAction(void);
-NOT_DECOMPILED void Boss7Whisker__CheckAnimFinished(void);
-NOT_DECOMPILED void Boss7Johnny__SetAction(void);
-NOT_DECOMPILED void Boss7Johnny__CheckAnimFinished(void);
-NOT_DECOMPILED void Boss7Whisker__Func_215F138(void);
-NOT_DECOMPILED void Boss7Johnny__Func_215F16C(void);
-NOT_DECOMPILED void Boss7Whisker__Func_215F1A0(void);
-NOT_DECOMPILED void Boss7Johnny__Func_215F1CC(void);
-NOT_DECOMPILED void Boss7Whisker__Func_215F1F8(void);
-NOT_DECOMPILED void Boss7Johnny__Func_215F208(void);
-NOT_DECOMPILED void Boss7Johnny__Func_215F218(void);
-NOT_DECOMPILED void Boss7Whisker__Action_Hit(void);
-NOT_DECOMPILED void Boss7Johnny__Action_Hit(void);
-NOT_DECOMPILED void Boss7Whisker__PlayAttackVoiceClip(void);
-NOT_DECOMPILED void Boss7Whisker__PlayHurtVoiceClip(void);
-NOT_DECOMPILED void Boss7Johnny__PlayAttackVoiceClip(void);
-NOT_DECOMPILED void Boss7Johnny__PlayHurtVoiceClip(void);
-NOT_DECOMPILED void Boss7__CreateHitA(void);
-NOT_DECOMPILED void Boss7__CreateHitB(void);
-NOT_DECOMPILED void Boss7Whisker__CreateRivalExplode2(void);
-NOT_DECOMPILED void Boss7Stage__State_215F744(void);
-NOT_DECOMPILED void Boss7Stage__Destructor(void);
-NOT_DECOMPILED void Boss7Stage__Draw(void);
-NOT_DECOMPILED void Boss7Stage__Collide(void);
-NOT_DECOMPILED void Boss7Stage__State2_215F920(void);
-NOT_DECOMPILED void Boss7Stage__State_215FC90(void);
-NOT_DECOMPILED void Boss7Stage__State_215FCD4(void);
-NOT_DECOMPILED void Boss7Stage__Func_215FCEC(void);
-NOT_DECOMPILED void Boss7Stage__Func_215FEC4(void);
-NOT_DECOMPILED void Boss7Stage__Func_215FFDC(void);
-NOT_DECOMPILED void Boss7Stage__Func_215FFE4(void);
-NOT_DECOMPILED void Boss7Stage__Func_216002C(void);
-NOT_DECOMPILED void Boss7Stage__Func_2160084(void);
-NOT_DECOMPILED void Boss7Stage__Func_2160168(void);
-NOT_DECOMPILED void Boss7Stage__Func_21601A0(void);
-NOT_DECOMPILED void Boss7Stage__SpawnSaw(void);
-NOT_DECOMPILED void Boss7Stage__Func_21602E8(void);
-NOT_DECOMPILED void Boss7Stage__Func_2160310(void);
-NOT_DECOMPILED void Boss7Stage__Func_216034C(void);
-NOT_DECOMPILED void Boss7Stage__Func_2160378(void);
-NOT_DECOMPILED void Boss7Stage__Func_2160414(void);
-NOT_DECOMPILED void Boss7Stage__DrawStage(void);
-NOT_DECOMPILED void Boss7Saw__State_Active(void);
-NOT_DECOMPILED void Boss7Saw__Destructor(void);
-NOT_DECOMPILED void Boss7Saw__Draw(void);
-NOT_DECOMPILED void Boss7Saw__Collide(void);
-NOT_DECOMPILED void Boss7Saw__Action_2160650(void);
-NOT_DECOMPILED void Boss7Saw__State2_2160690(void);
-NOT_DECOMPILED void Boss7Saw__State2_21606F8(void);
-NOT_DECOMPILED void Boss7Saw__State2_2160724(void);
-NOT_DECOMPILED void Boss7Saw__State2_216073C(void);
-NOT_DECOMPILED void Boss7Saw__State2_216075C(void);
-NOT_DECOMPILED void Boss7Saw__Stage2_21607DC(void);
-NOT_DECOMPILED void Boss7Saw__State2_21608E0(void);
-NOT_DECOMPILED void Boss7Saw__State2_21608F8(void);
-NOT_DECOMPILED void Boss7Whisker__State_Active(void);
-NOT_DECOMPILED void Boss7Whisker__Destructor(void);
-NOT_DECOMPILED void Boss7Whisker__Draw(void);
-NOT_DECOMPILED void Boss7Whisker__Draw_2160B70(void);
-NOT_DECOMPILED void Boss7Whisker__Collide(void);
-NOT_DECOMPILED void Boss7Whisker__OnDefend_2160D58(void);
-NOT_DECOMPILED void Boss7Whisker__OnHit_2160F60(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161008(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161048(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161088(void);
-NOT_DECOMPILED void Boss7Whisker__Func_21610C8(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161108(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161150(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161188(void);
-NOT_DECOMPILED void Boss7Whisker__Action_21611C4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216128C(void);
-NOT_DECOMPILED void Boss7Whisker__Action_21613D0(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2161408(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216144C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21614A0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21614D8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161520(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216154C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161588(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21615B4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21615D8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161604(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2161624(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161674(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21616B4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21616F8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161734(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216176C(void);
-NOT_DECOMPILED void Boss7Whisker__Action_216178C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161898(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2161C10(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2161C2C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161C90(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161CB0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161D70(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161DAC(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161E18(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161E38(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161E64(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161E8C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161EB8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161EF0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161F54(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2161F88(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162028(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162074(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21620A8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21620C4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21620E8(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2162114(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216215C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216217C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21621A0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216220C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162230(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216224C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162278(void);
-NOT_DECOMPILED void Boss7Whisker__Action_21622A4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21622EC(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216230C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162330(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216239C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21623C0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21623DC(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162408(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2162434(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21624A4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21624C4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162558(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162578(void);
-NOT_DECOMPILED void Boss7Whisker__State3_216259C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21625E4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162608(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2162634(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21626A4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21626C4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162768(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162788(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21627AC(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162814(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162838(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2162864(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21628E0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162A28(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162A54(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162A74(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162AC8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162B28(void);
-NOT_DECOMPILED void Boss7Whisker__Action_Hurt(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162BF8(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162C18(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162C3C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162C6C(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162C90(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162CA0(void);
-NOT_DECOMPILED void Boss7Whisker__Action_Die(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162DF0(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162EDC(void);
-NOT_DECOMPILED void Boss7Whisker__State3_2162FF4(void);
-NOT_DECOMPILED void Boss7Whisker__State3_21630C4(void);
-NOT_DECOMPILED void Boss7Whisker__HandleMovement(void);
-NOT_DECOMPILED void Boss7Whisker__HandleMovement2(void);
-NOT_DECOMPILED void Boss7Whisker__Func_21633CC(void);
-NOT_DECOMPILED void Boss7Rocket__State_21633F4(void);
-NOT_DECOMPILED void Boss7Rocket__Destructor(void);
-NOT_DECOMPILED void Boss7Rocket__Draw(void);
-NOT_DECOMPILED void Boss7Rocket__Collide(void);
-NOT_DECOMPILED void Boss7Rocket__OnHit(void);
-NOT_DECOMPILED void Boss7Rocket__Spawn(void);
-NOT_DECOMPILED void Boss7Rocket__Func_2163840(void);
-NOT_DECOMPILED void Boss7Rocket__Func_216389C(void);
-NOT_DECOMPILED void Boss7Rocket__Func_21638C0(void);
-NOT_DECOMPILED void Boss7Rocket__Action_216396C(void);
-NOT_DECOMPILED void Boss7Rocket__State2_21639C8(void);
-NOT_DECOMPILED void Boss7Rocket__State2_2163A1C(void);
-NOT_DECOMPILED void Boss7Rocket__State2_2163A7C(void);
-NOT_DECOMPILED void Boss7Rocket__State2_2163AE8(void);
-NOT_DECOMPILED void Boss7Flames__State_2163B24(void);
-NOT_DECOMPILED void Boss7Flames__Destructor(void);
-NOT_DECOMPILED void Boss7Flames__Draw(void);
-NOT_DECOMPILED void Boss7Flames__Collide(void);
-NOT_DECOMPILED void Boss7Flames__OnHit(void);
-NOT_DECOMPILED void Boss7Flames__Func_2163C6C(void);
-NOT_DECOMPILED void Boss7Flames__Func_2163C9C(void);
-NOT_DECOMPILED void Boss7Flames__Func_2163D00(void);
-NOT_DECOMPILED void Boss7Flames__Func_2163D6C(void);
-NOT_DECOMPILED void ovl02_2163D7C(void);
-NOT_DECOMPILED void Boss7Flames__Action_2163E4C(void);
-NOT_DECOMPILED void Boss7Flames__CreateFlame(void);
-NOT_DECOMPILED void Boss7Flames__Func_2163ED8(void);
-NOT_DECOMPILED void Boss7Flames__CheckCollision(void);
-NOT_DECOMPILED void Boss7Flames__CreateFlame2(void);
-NOT_DECOMPILED void Boss7Flames__CreateFlame1(void);
-NOT_DECOMPILED void Boss7Flames__Action_2164344(void);
-NOT_DECOMPILED void Boss7Flames__State2_2164360(void);
-NOT_DECOMPILED void Boss7Flames__State2_21643DC(void);
-NOT_DECOMPILED void Boss7Flames__State2_2164404(void);
-NOT_DECOMPILED void Boss7Flames__State2_2164420(void);
-NOT_DECOMPILED void Boss7Flames__Action_216446C(void);
-NOT_DECOMPILED void Boss7Flames__State2_2164488(void);
-NOT_DECOMPILED void Boss7Flames__State2_216458C(void);
-NOT_DECOMPILED void Boss7Flames__State2_21645B4(void);
-NOT_DECOMPILED void Boss7Flames__State2_21645D0(void);
-NOT_DECOMPILED void Boss7Johnny__State_Active(void);
-NOT_DECOMPILED void Boss7Johnny__Destructor(void);
-NOT_DECOMPILED void Boss7Johnny__Draw(void);
-NOT_DECOMPILED void Boss7Johnny__Draw_2164974(void);
-NOT_DECOMPILED void Boss7Johnny__Collide(void);
-NOT_DECOMPILED void Boss7Johnny__OnDefend_2164BAC(void);
-NOT_DECOMPILED void Boss7Johnny__OnHit_2164D8C(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164E74(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164EB4(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164EF4(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164F34(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164F48(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2164F5C(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2165024(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2165068(void);
-NOT_DECOMPILED void Boss7Johnny__Func_2165078(void);
-NOT_DECOMPILED void Boss7Johnny__Func_21650D0(void);
-NOT_DECOMPILED void Boss7Johnny__Func_21650E4(void);
-NOT_DECOMPILED void Boss7Johnny__Action_21650F4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165194(void);
-NOT_DECOMPILED void Boss7__Action_2165284(void);
-NOT_DECOMPILED void Boss7Johnny__Action_21652BC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165300(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165320(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165388(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21653D0(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21653F4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165418(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216544C(void);
-NOT_DECOMPILED void Boss7Johnny__Action_216546C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21654C8(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165508(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216554C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165588(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21655C8(void);
-NOT_DECOMPILED void Boss7Johnny__Func_21655E8(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21656F4(void);
-NOT_DECOMPILED void Boss7Johnny__Johnny_2165964(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21659E8(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165A70(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165AEC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165B9C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165BB4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165C34(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165C74(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165CFC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165D58(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165D78(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165D9C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165DB8(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165DDC(void);
-NOT_DECOMPILED void Boss7Johnny__Action_2165E08(void);
-NOT_DECOMPILED void Boss7Johnny__Action_2165E8C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165F24(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165F8C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2165FFC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216606C(void);
-NOT_DECOMPILED void Boss7Johnny__Action_21660DC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166160(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166180(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21661A4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21661C4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216624C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166358(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216637C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21663E4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166404(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166428(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166444(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166468(void);
-NOT_DECOMPILED void Boss7Johnny__Action_Hurt(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216654C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_216656C(void);
-NOT_DECOMPILED void Boss7Johnny__State3_2166590(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21665B4(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21665D8(void);
-NOT_DECOMPILED void Boss7Johnny__Action_Die(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21666C8(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21667BC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21668DC(void);
-NOT_DECOMPILED void Boss7Johnny__State3_21669CC(void);
-NOT_DECOMPILED void Boss7Johnny__HandleMovement(void);
-NOT_DECOMPILED void Boss7Johnny__HandleMovement2(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2166CE4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166D68(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166D8C(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2166E54(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166E7C(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2166F00(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166F2C(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166F98(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2166FC4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2166FF8(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167058(void);
-NOT_DECOMPILED void Boss7Whisker__Action_21670AC(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21670CC(void);
-NOT_DECOMPILED void Boss7Whisker__State2_216717C(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21671A4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21671D4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21671E4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_216720C(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167240(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167274(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2167294(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21672B0(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21672D0(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167304(void);
-NOT_DECOMPILED void Boss7Whisker__Func_2167324(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167340(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167360(void);
-NOT_DECOMPILED void Boss7Whisker__State2_2167394(void);
-NOT_DECOMPILED void Boss7Whisker__Func_21673B4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21673C4(void);
-NOT_DECOMPILED void Boss7Whisker__State2_21673F8(void);
-NOT_DECOMPILED void Boss7Whisker__Action_2167418(void);
-NOT_DECOMPILED void Boss7Whisker__State_2167428(void);
-NOT_DECOMPILED void Boss7Whisker__State2_216745C(void);
-NOT_DECOMPILED void Boss7Whisker__Action_216747C(void);
-NOT_DECOMPILED void Boss7Whisker__State2_216749C(void);
-NOT_DECOMPILED void Boss7Johnny__Func_21674BC(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167540(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167564(void);
-NOT_DECOMPILED void Boss7Johnny__Func_216762C(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167654(void);
-NOT_DECOMPILED void Boss7Johnny__Action_21676D8(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167704(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167770(void);
-NOT_DECOMPILED void Boss7Johnny__Action_216779C(void);
-NOT_DECOMPILED void Boss7Johnny__State2_21677D0(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167830(void);
-NOT_DECOMPILED void Boss7Johnny__Action_2167884(void);
-NOT_DECOMPILED void Boss7Johnny__State2_21678B8(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167934(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167968(void);
-NOT_DECOMPILED void Boss7Johnny__State2_216799C(void);
-NOT_DECOMPILED void Boss7Johnny__State2_21679BC(void);
-NOT_DECOMPILED void Boss7Johnny__State2_21679EC(void);
-NOT_DECOMPILED void Boss7Johnny__Action_2167A3C(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167A70(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167AE0(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167B08(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167B3C(void);
-NOT_DECOMPILED void Boss7Johnny__State2_2167B70(void);
+// Captain Whisker and Johnny (boss7Whisker, boss7Johnny, boss7Moves)
+void Boss7Whisker__State_Active(Boss7Whisker *work);
+void Boss7Whisker__Destructor(Task *task);
+void Boss7Whisker__Draw(void);
+void Boss7Whisker__Draw_2160B70(void);
+void Boss7Whisker__Collide(void);
+void Boss7Whisker__OnDefend_2160D58(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2);
+void Boss7Whisker__OnHit_2160F60(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2);
+void Boss7Whisker__Action_21611C4(Boss7Whisker *work);
+void Boss7Whisker__Action_Hurt(Boss7Whisker *work);
+void Boss7Whisker__Action_Die(Boss7Whisker *work);
+void Boss7Johnny__Func_21650E4(Boss7Johnny *work);
+void Boss7Johnny__Action_21660DC(Boss7Johnny *work);
+void Boss7Whisker__State2_2166D68(Boss7Whisker *work);
+
+void Boss7Johnny__State_Active(Boss7Johnny *work);
+void Boss7Johnny__Destructor(Task *task);
+void Boss7Johnny__Draw(void);
+void Boss7Johnny__Draw_2164974(void);
+void Boss7Johnny__Collide(void);
+void Boss7Johnny__OnDefend_2164BAC(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2);
+void Boss7Johnny__OnHit_2164D8C(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2);
+void Boss7Johnny__Action_21650F4(Boss7Johnny *work);
+void Boss7Johnny__Action_Hurt(Boss7Johnny *work);
+void Boss7Johnny__Action_Die(Boss7Johnny *work);
+void Boss7Johnny__State2_2167540(Boss7Johnny *work);
+
+void Boss7Whisker__Action_2166E54(Boss7Whisker *work);
+void Boss7Whisker__Action_2166F00(Boss7Whisker *work);
+void Boss7Whisker__Action_2166FC4(Boss7Whisker *work);
+void Boss7Whisker__Action_21670AC(Boss7Whisker *work);
+void Boss7Whisker__Action_2167294(Boss7Whisker *work);
+void Boss7Whisker__Func_2167324(Boss7Whisker *work);
+void Boss7Whisker__Func_21673B4(Boss7Whisker *work);
+void Boss7Whisker__Action_2167418(Boss7Whisker *work);
+void Boss7Whisker__Action_216747C(Boss7Whisker *work);
+void Boss7Johnny__Func_216762C(Boss7Johnny *work);
+void Boss7Johnny__Action_21676D8(Boss7Johnny *work);
+void Boss7Johnny__Action_216779C(Boss7Johnny *work);
+void Boss7Johnny__Action_2167884(Boss7Johnny *work);
+void Boss7Johnny__Action_2167A3C(Boss7Johnny *work);
+
+// --------------------
+// FUNCTIONS OF THE STAGE, THE ROCKETS AND THE FLAMES
+// --------------------
+
+// used by the other parts of the fight
+void Boss7__ReadInputs(GameObjectTask *work);
+BOOL Boss7__CheckRivalBattle(void);
+void Boss7Stage__Func_215DEE0(Boss7Whisker *whisker);
+void Boss7Stage__Func_215DFD8(Boss7Johnny *johnny);
+void Boss7Stage__Func_215E0BC(Boss7Stage *work);
+void Boss7Stage__Action_RepelPlayer(StageTask *work, Player *player);
+void Boss7Stage__Func_215E16C(StageTask *work, Player *player);
+BOOL Boss7Stage__CheckWhiskerOnGround(StageTask *work);
+void Boss7Stage__WhiskerFunc_215E1B0(Boss7Whisker *work);
+void Boss7Stage__JohnnyFunc_215E1EC(Boss7Johnny *work);
+BOOL Boss7Stage__Func_215E228(Boss7Stage *work);
+void Boss7Stage__WhiskerFunc_215E298(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E40C(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E430(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E448(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E460(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E484(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E4A8(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E4CC(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E4F0(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E514(Boss7Whisker *work);
+BOOL Boss7Stage__WhiskerFunc_215E538(Boss7Whisker *work);
+void Boss7Stage__JohnnyFunc_215E55C(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E6E0(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E6F8(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E71C(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E740(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E758(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E770(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E794(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E7AC(Boss7Johnny *work);
+BOOL Boss7Stage__JohnnyFunc_215E7CC(Boss7Johnny *work);
+void Boss7Stage__HandleStageBounds(Boss7Stage *work, StageTask *object);
+u16 Boss7Stage__WhiskerFunc_215EA68(Boss7Whisker *work);
+u16 Boss7Stage__WhiskerFunc_215EA84(Boss7Whisker *work);
+u16 Boss7Stage__JohnnyFunc_215EAA0(Boss7Johnny *work);
+u16 Boss7Stage__JohnnyFunc_215EABC(Boss7Johnny *work);
+u16 Boss7Stage__JohnnyFunc_215EAD8(Boss7Johnny *work);
+u16 Boss7Stage__JohnnyFunc_215EB54(Boss7Johnny *work);
+u16 Boss7Stage__JohnnyFunc_215EB70(Boss7Johnny *work);
+void Boss7Stage__WhiskerFunc_215EB94(Boss7Whisker *work);
+void Boss7Stage__JohnnyFunc_215EC88(Boss7Johnny *work);
+void Boss7Whisker__SetAction(Boss7Whisker *work, u16 action, BOOL canLoop);
+BOOL Boss7Whisker__CheckAnimFinished(Boss7Whisker *work);
+void Boss7Johnny__SetAction(Boss7Johnny *work, u16 action, BOOL canLoop);
+BOOL Boss7Johnny__CheckAnimFinished(Boss7Johnny *work);
+void Boss7Whisker__Func_215F138(Boss7Whisker *work);
+void Boss7Johnny__Func_215F16C(Boss7Johnny *work);
+BOOL Boss7Whisker__Func_215F1A0(Boss7Whisker *work);
+BOOL Boss7Johnny__Func_215F1CC(Boss7Johnny *work);
+void Boss7Whisker__Func_215F1F8(Boss7Whisker *work);
+void Boss7Johnny__Func_215F208(Boss7Johnny *work);
+void Boss7Johnny__Func_215F218(Boss7Johnny *work);
+void Boss7Whisker__Action_Hit(Boss7Whisker *work);
+void Boss7Johnny__Action_Hit(Boss7Johnny *work);
+void Boss7Whisker__PlayAttackVoiceClip(Boss7Whisker *work);
+void Boss7Whisker__PlayHurtVoiceClip(Boss7Whisker *work);
+void Boss7Johnny__PlayAttackVoiceClip(Boss7Johnny *work);
+void Boss7Johnny__PlayHurtVoiceClip(Boss7Johnny *work);
+void Boss7__CreateHitA(VecFx32 *position);
+void Boss7__CreateHitB(VecFx32 *position);
+void Boss7Whisker__CreateRivalExplode2(VecFx32 *position);
+void Boss7Stage__Func_215FCEC(Boss7Stage *work);
+void Boss7Stage__Func_215FEC4(Boss7Stage *work);
+BOOL Boss7Stage__Func_215FFDC(Boss7Stage *work);
+void Boss7Stage__Func_216002C(Boss7Stage *work, GXRgb *colors);
+void Boss7Stage__Func_216034C(Boss7Stage *work);
+void Boss7Rocket__Spawn(Boss7Whisker *whisker, u32 type, fx32 speed);
+BOOL Boss7Rocket__Func_2163840(Boss7Rocket *work);
+void Boss7Rocket__Func_216389C(Boss7Rocket *work);
+void Boss7Flames__Func_2163D6C(Boss7Whisker *whisker, u32 type);
+void Boss7Flames__Action_2163E4C(Boss7Whisker *whisker);
 
 #endif // RUSH_BOSS7_H

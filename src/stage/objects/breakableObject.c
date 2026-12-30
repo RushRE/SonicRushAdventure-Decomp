@@ -155,8 +155,16 @@ NONMATCH_FUNC void BreakableObject__State_Tutorial(BreakableObject *work)
 
         fx32 x = work->gameWork.objWork.position.x;
         fx32 y = work->gameWork.objWork.position.y;
-        EffectBreakableObjDebris__Create(x, y, (mtMathRand() + FLOAT_TO_FX32(3.0)) & 0x7FF, (-FLOAT_TO_FX32(2.0) - mtMathRand()) & 0x7FF, 0);
-        EffectBreakableObjDebris__Create(x, y, (-FLOAT_TO_FX32(2.0) - mtMathRand()) & 0x7FF, -FLOAT_TO_FX32(2.5), mtMathRandRepeat(2));
+
+        // each piece's random numbers are drawn from its last argument to its first
+        fx32 velY = (-FLOAT_TO_FX32(2.0) - mtMathRand()) & 0x7FF;
+        fx32 velX = (mtMathRand() + FLOAT_TO_FX32(3.0)) & 0x7FF;
+        EffectBreakableObjDebris__Create(x, y, velX, velY, 0);
+
+        u8 kind = mtMathRandRepeat(2);
+        velX    = (-FLOAT_TO_FX32(2.0) - mtMathRand()) & 0x7FF;
+        EffectBreakableObjDebris__Create(x, y, velX, -FLOAT_TO_FX32(2.5), kind);
+
         EffectBreakableObjDebris__Create(x, y, -FLOAT_TO_FX32(3.1875), -FLOAT_TO_FX32(2.875), mtMathRandRepeat(2));
         EffectBreakableObjDebris__Create(x, y, FLOAT_TO_FX32(2.25), (-FLOAT_TO_FX32(3.125) - mtMathRand()) & 0x7FF, 1);
 

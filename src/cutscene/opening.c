@@ -217,7 +217,11 @@ void OpeningBlazeNameSprite_Main_ExitSprite(void);
 // --------------------
 
 static OpeningRenderCallbackConfig sRenderCallbackList[16];
+#ifdef NON_MATCHING
+u16 Opening__RenderCallbackCount;
+#else
 NOT_DECOMPILED u16 Opening__RenderCallbackCount;
+#endif
 
 static const u16 sBlazeNameLetterAniList[11] = {
     OPENING_NAMEANI_BLAZE_BIG_B,   OPENING_NAMEANI_BLAZE_BIG_L,   OPENING_NAMEANI_BLAZE_BIG_A,   OPENING_NAMEANI_BLAZE_BIG_Z, OPENING_NAMEANI_BLAZE_BIG_E, // BLAZE

@@ -2,6 +2,8 @@
 #include <game/object/objectManager.h>
 #include <game/stage/gameSystem.h>
 #include <stage/effects/piston.h>
+#include <game/audio/audioSystem.h>
+#include <game/math/mtMath.h>
 
 // --------------------
 // VARIABLES
@@ -17,10 +19,179 @@ NOT_DECOMPILED void *aActAcGmkLPisto;
 // FUNCTIONS
 // --------------------
 
+// --------------------
+// CONSTANTS
+// --------------------
+
+// The map object's "left" makes the piston longer, in steps.
+#define LARGEPISTON_LENGTH_MAX  3
+#define LARGEPISTON_LENGTH_STEP 32
+
+// How fast the piston's head sinks, in frames of StageTask__DecrementBySpeed, and how long it waits at each end.
+#define LARGEPISTON_SINK_SPEED FLOAT_TO_FX32(8.0)
+#define LARGEPISTON_HOLD_TIME  16
+
+// The second head is only drawn while it is nearer than this.
+#define LARGEPISTON_HEAD2_DRAW_LIMIT FLOAT_TO_FX32(192.0)
+
+#define LARGEPISTON_HEAD1_SCALE FLOAT_TO_FX32(3.629638671875)
+#define LARGEPISTON_HEAD2_SCALE FLOAT_TO_FX32(2.6396484375)
+
+// --------------------
+// ENUMS
+// --------------------
+
+// Which of the two tables below is used.
+enum LargePistonType
+{
+    LARGEPISTON_TYPE_FLOOR,      // MAPOBJECT_88
+    LARGEPISTON_TYPE_WALL_LEFT,  // MAPOBJECT_171
+    LARGEPISTON_TYPE_WALL_RIGHT, // MAPOBJECT_172
+
+    LARGEPISTON_TYPE_COUNT,
+};
+
+// The points and speeds of the two heads of a piston.
+enum LargePistonPoint
+{
+    LARGEPISTON_POINT_HEAD2_REST,
+    LARGEPISTON_POINT_HEAD2_PUSHED,
+    LARGEPISTON_POINT_HEAD2_SPEED,
+    LARGEPISTON_POINT_HEAD2_RETURN_SPEED,
+    LARGEPISTON_POINT_HEAD1_REST,
+    LARGEPISTON_POINT_HEAD1_PUSHED,
+    LARGEPISTON_POINT_HEAD1_SPEED,
+    LARGEPISTON_POINT_HEAD1_RETURN_SPEED,
+
+    LARGEPISTON_POINT_COUNT,
+};
+
+// --------------------
+// DATA
+// --------------------
+
+// Both tables are still data of the original: these read them.
+#define sLargePistonPoints ((const VecFx32(*)[LARGEPISTON_POINT_COUNT]) & LargePiston__unknownTable)
+// The directions of the two heads, the second head's first.
+#define sLargePistonDirections ((const VecU16(*)[2]) & LargePiston__unknown2Table)
+
+// Makes a large piston: its 3D head (and the sprite of its housing when it is on a wall), the three boxes that find
+// the player and the places and speeds of its two heads, from the tables.
 NONMATCH_FUNC LargePiston *LargePiston__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    s32 length = MTM_MATH_CLIP(mapObject->left, 0, LARGEPISTON_LENGTH_MAX);
 
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), LargePiston);
+    s32 width  = length * LARGEPISTON_LENGTH_STEP + 160;
+    fx32 shift = FX32_FROM_WHOLE(width) >> 1;
+    if (task == HeapNull)
+        return NULL;
+
+    LargePiston *work = TaskGetWork(task, LargePiston);
+    TaskInitWork8(work);
+    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
+
+    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+
+    ObjAction3dNNModelLoad(&work->gameWork.objWork, &work->aniPiston3D, "/mod/gmk_l_piston.nsbmd", 0, GetObjectDataWork(OBJDATAWORK_187), gGameArchiveStage);
+    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+
+    if (mapObject->id == MAPOBJECT_171 || mapObject->id == MAPOBJECT_172)
+    {
+        ObjObjectAction2dBACLoad(&work->gameWork.objWork, &work->gameWork.animator, "/act/ac_gmk_l_piston.bac", GetObjectFileWork(OBJDATAWORK_188), gGameArchiveStage,
+                                 OBJ_DATA_GFX_NONE);
+        ObjObjectActionAllocSprite(&work->gameWork.objWork, 36, GetObjectSpriteRef(OBJDATAWORK_189));
+        if ((GetObjectSpriteRef(OBJDATAWORK_189)->engineRef[0].referenceCount & ~0x8000) > 1)
+            work->gameWork.objWork.obj_2d->ani.work.flags |= ANIMATOR_FLAG_DISABLE_SPRITE_PARTS;
+        ObjActionAllocSpritePalette(&work->gameWork.objWork, 0, 54);
+        StageTask__SetAnimation(&work->gameWork.objWork, 0);
+        StageTask__SetAnimatorOAMOrder(&work->gameWork.objWork, SPRITE_ORDER_23);
+        StageTask__SetAnimatorPriority(&work->gameWork.objWork, SPRITE_PRIORITY_2);
+    }
+
+    work->gameWork.colliders[0].parent = &work->gameWork.objWork;
+    ObjRect__SetBox2D(&work->gameWork.colliders[0].rect, -8, -16, 24, 16);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], OBS_RECT_WORK_ATTR_NONE, OBS_RECT_HITPOWER_VULNERABLE);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[0], OBS_RECT_ATTR_NO_HIT(OBS_RECT_WORK_ATTR_BODY), OBS_RECT_DEFPOWER_VULNERABLE);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[0], LargePiston__OnDefend_2168194);
+    work->gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    work->gameWork.colliders[1].parent = &work->gameWork.objWork;
+    ObjRect__SetAttackStat(&work->gameWork.colliders[1], OBS_RECT_WORK_ATTR_NONE, OBS_RECT_HITPOWER_VULNERABLE);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[1], OBS_RECT_ATTR_NO_HIT(OBS_RECT_WORK_ATTR_BODY), OBS_RECT_DEFPOWER_VULNERABLE);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[1], LargePiston__OnDefend_2168300);
+    work->gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    work->gameWork.colliders[2].parent = &work->gameWork.objWork;
+    ObjRect__SetAttackStat(&work->gameWork.colliders[2], OBS_RECT_WORK_ATTR_NONE, OBS_RECT_HITPOWER_VULNERABLE);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[2], OBS_RECT_ATTR_NO_HIT(OBS_RECT_WORK_ATTR_BODY), OBS_RECT_DEFPOWER_VULNERABLE);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[2], LargePiston__OnDefend_21683F0);
+    work->gameWork.colliders[2].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    s32 type2;
+    if (mapObject->id == MAPOBJECT_88)
+    {
+        ObjRect__SetBox3D(&work->gameWork.colliders[1].rect, -16, -16, 112, (width >> 1) + 32, 16, 144);
+        type2 = LARGEPISTON_TYPE_FLOOR;
+        ObjRect__SetBox3D(&work->gameWork.colliders[2].rect, -16, -16, 39, (width >> 1) + 16, 16, 71);
+    }
+    else
+    {
+        s32 height = length * LARGEPISTON_LENGTH_STEP + 192;
+        if (mapObject->id == MAPOBJECT_171)
+        {
+            type2      = LARGEPISTON_TYPE_WALL_LEFT;
+            s32 bottom = 32 - (height >> 1);
+            s32 top    = -32 - ((length * LARGEPISTON_LENGTH_STEP + 192) >> 1);
+            ObjRect__SetBox3D(&work->gameWork.colliders[1].rect, -160, top, 112, -128, bottom, 144);
+            ObjRect__SetBox3D(&work->gameWork.colliders[2].rect, -160, top, 39, -32, bottom + (length << 2), 71);
+        }
+        else
+        {
+            type2      = LARGEPISTON_TYPE_WALL_RIGHT;
+            s32 bottom = 32 - (height >> 1);
+            s32 top    = -32 - ((length * LARGEPISTON_LENGTH_STEP + 192) >> 1);
+            ObjRect__SetBox3D(&work->gameWork.colliders[1].rect, 128, top, 112, 160, bottom, 144);
+            ObjRect__SetBox3D(&work->gameWork.colliders[2].rect, 32, top, 39, 160, bottom + (length << 2), 71);
+        }
+    }
+
+    SetTaskOutFunc(&work->gameWork.objWork, LargePiston__Draw);
+    SetTaskState(&work->gameWork.objWork, LargePiston__State_2167CBC);
+
+    work->dword4E0[1] = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD2_REST];
+    work->dword4E0[0] = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD1_REST];
+    work->dword51C    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD2_REST];
+    work->dword528    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD2_PUSHED];
+    work->dword534    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD2_SPEED];
+    work->dword540    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD2_RETURN_SPEED];
+    work->dword54C    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD1_REST];
+    work->dword558    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD1_PUSHED];
+    work->dword564    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD1_SPEED];
+    work->dword570    = sLargePistonPoints[type2][LARGEPISTON_POINT_HEAD1_RETURN_SPEED];
+
+    work->direction2.x = sLargePistonDirections[type2][0].x;
+    work->direction2.y = sLargePistonDirections[type2][0].y;
+    work->direction2.z = sLargePistonDirections[type2][0].z;
+    work->direction1.x = sLargePistonDirections[type2][1].x;
+    work->direction1.y = sLargePistonDirections[type2][1].y;
+    work->direction1.z = sLargePistonDirections[type2][1].z;
+
+    if (mapObject->id == MAPOBJECT_88)
+    {
+        work->dword4E0[1].x += shift;
+        work->dword51C.x += shift;
+        work->dword528.x += shift;
+    }
+    else
+    {
+        work->dword4E0[1].y -= shift >> 1;
+        work->dword51C.y -= shift >> 1;
+        work->dword528.y -= shift >> 1;
+    }
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -433,10 +604,15 @@ _02167C58:
 #endif
 }
 
+// Runs what each of the two heads is doing, if anything.
 NONMATCH_FUNC void LargePiston__State_2167CBC(LargePiston *work)
 {
 #ifdef NON_MATCHING
+    if (work->state1 != NULL)
+        work->state1(work);
 
+    if (work->state2 != NULL)
+        work->state2(work);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -457,10 +633,68 @@ _02167CD4:
 #endif
 }
 
+// The first head, with the player on it: it sinks shaking, is shot out, stays shaking and goes back. field_51A is the
+// step.
 NONMATCH_FUNC void LargePiston__State1_2167CEC(LargePiston *work)
 {
 #ifdef NON_MATCHING
+    switch (work->field_51A)
+    {
+        case 0:
+            work->gameWork.objWork.userWork = StageTask__DecrementBySpeed(work->gameWork.objWork.userWork);
+            if ((playerGameStatus.stageTimer & 1) != 0)
+            {
+                work->field_4F8[0].x = FX32_FROM_WHOLE(mtMathRandRepeat(8) - 3);
+                work->field_4F8[0].y = FX32_FROM_WHOLE(mtMathRandRepeat(8) - 3);
+            }
 
+            if (work->gameWork.objWork.userWork == 0)
+                work->field_51A++;
+            break;
+
+        case 1:
+            work->dword4E0[0].x += work->dword564.x;
+            work->dword4E0[0].y += work->dword564.y;
+            work->dword4E0[0].z += work->dword564.z;
+            if (work->dword4E0[0].z >= work->dword558.z)
+            {
+                work->dword4E0[0].x = work->dword558.x;
+                work->dword4E0[0].y = work->dword558.y;
+                work->dword4E0[0].z = work->dword558.z;
+                work->field_51A++;
+                work->gameWork.objWork.userWork = LARGEPISTON_HOLD_TIME;
+            }
+            break;
+
+        case 2:
+            if ((playerGameStatus.stageTimer & 1) != 0)
+            {
+                work->field_4F8[0].x = FX32_FROM_WHOLE(mtMathRandRepeat(8) - 3);
+                work->field_4F8[0].y = FX32_FROM_WHOLE(mtMathRandRepeat(8) - 3);
+            }
+
+            work->gameWork.objWork.userWork--;
+            if (work->gameWork.objWork.userWork == 0)
+            {
+                work->field_51A++;
+                work->field_4F8[0].x = 0;
+                work->field_4F8[0].y = 0;
+            }
+            break;
+
+        case 3:
+            work->dword4E0[0].x += work->dword570.x;
+            work->dword4E0[0].y += work->dword570.y;
+            work->dword4E0[0].z += work->dword570.z;
+            if (work->dword4E0[0].z <= work->dword54C.z)
+            {
+                work->state1        = NULL;
+                work->dword4E0[0].x = work->dword54C.x;
+                work->dword4E0[0].y = work->dword54C.y;
+                work->dword4E0[0].z = work->dword54C.z;
+            }
+            break;
+    }
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -614,10 +848,64 @@ _02167EB8:
 #endif
 }
 
+// The second head, the one that pushes the player: it goes out, stays shaking and goes back. field_518 is the step.
 NONMATCH_FUNC void LargePiston__State2_2167F28(LargePiston *work)
 {
 #ifdef NON_MATCHING
+    VecFx32 position;
 
+    switch (work->field_518)
+    {
+        case 0:
+            work->dword4E0[1].x += work->dword534.x;
+            work->dword4E0[1].y += work->dword534.y;
+            work->dword4E0[1].z += work->dword534.z;
+            if ((work->dword528.z < work->dword51C.z && work->dword4E0[1].z <= work->dword528.z)
+                || (work->dword528.z >= work->dword51C.z && work->dword4E0[1].z >= work->dword528.z))
+            {
+                work->dword4E0[1].x = work->dword528.x;
+                work->dword4E0[1].y = work->dword528.y;
+                work->dword4E0[1].z = work->dword528.z;
+                work->field_518++;
+                work->gameWork.objWork.userTimer = LARGEPISTON_HOLD_TIME;
+
+                position.x = work->gameWork.objWork.position.x + work->dword4E0[1].x + work->field_4F8[1].x;
+                position.y = work->gameWork.objWork.position.y + work->dword4E0[1].y + work->field_4F8[1].y;
+                position.z = work->gameWork.objWork.position.z + work->dword4E0[1].z + work->field_4F8[1].z;
+                EffectPiston__Create(&position, &work->direction2);
+            }
+            break;
+
+        case 1:
+            if ((playerGameStatus.stageTimer & 1) != 0)
+            {
+                work->field_4F8[1].x = (mtMathRandRepeat(8) - 3) << 13;
+                work->field_4F8[1].y = (mtMathRandRepeat(8) - 3) << 13;
+            }
+
+            work->gameWork.objWork.userTimer--;
+            if (work->gameWork.objWork.userTimer <= 0)
+            {
+                work->field_518++;
+                work->field_4F8[1].x = 0;
+                work->field_4F8[1].y = 0;
+            }
+            break;
+
+        case 2:
+            work->dword4E0[1].x += work->dword540.x;
+            work->dword4E0[1].y += work->dword540.y;
+            work->dword4E0[1].z += work->dword540.z;
+            if ((work->dword528.z < work->dword51C.z && work->dword4E0[1].z >= work->dword51C.z)
+                || (work->dword528.z >= work->dword51C.z && work->dword4E0[1].z <= work->dword51C.z))
+            {
+                work->state2        = NULL;
+                work->dword4E0[1].x = work->dword51C.x;
+                work->dword4E0[1].y = work->dword51C.y;
+                work->dword4E0[1].z = work->dword51C.z;
+            }
+            break;
+    }
 #else
 // clang-format off
 	stmdb sp!, {lr}
@@ -784,10 +1072,56 @@ _0216815C:
 #endif
 }
 
+// The player lands on the first head: the piston takes him and shoots him out, further the longer it is.
 NONMATCH_FUNC void LargePiston__OnDefend_2168194(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    LargePiston *work = (LargePiston *)rect2->parent;
+    Player *player    = (Player *)rect1->parent;
 
+    s32 length = MTM_MATH_CLIP(work->gameWork.mapObject->left, 0, LARGEPISTON_LENGTH_MAX);
+
+    if (work == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    fx32 velX;
+    fx32 velY;
+    fx32 velZ;
+    fx32 delay;
+    if (work->gameWork.mapObject->id == MAPOBJECT_88)
+    {
+        velX  = length * FLOAT_TO_FX32(1.5) + FLOAT_TO_FX32(7.0);
+        delay = FX32_FROM_WHOLE(length);
+        velY  = 0;
+        velZ  = FLOAT_TO_FX32(12.0);
+    }
+    else
+    {
+        delay = FX32_FROM_WHOLE(length);
+        velY  = -delay - FLOAT_TO_FX32(6.5);
+        velX  = FLOAT_TO_FX32(10.0);
+        velZ  = FLOAT_TO_FX32(9.0);
+        if (work->gameWork.mapObject->id == MAPOBJECT_171)
+            velX = -FLOAT_TO_FX32(10.0);
+    }
+    Player__Action_LargePiston1(player, &work->gameWork, velX, velY, velZ, delay);
+
+    work->gameWork.objWork.userWork = LARGEPISTON_SINK_SPEED;
+    work->field_51A                 = 0;
+    work->dword4E0[0]               = work->dword54C;
+    work->state1                    = LargePiston__State1_2167CEC;
+
+    VecFx32 position;
+    position.x = work->gameWork.objWork.position.x + work->dword4E0[0].x + work->field_4F8[0].x;
+    position.y = work->gameWork.objWork.position.y + work->dword4E0[0].y + work->field_4F8[0].y;
+    position.z = work->gameWork.objWork.position.z + work->dword4E0[0].z + work->field_4F8[0].z;
+    EffectPiston__Create(&position, &work->direction1);
+
+    Player__Action_AllowTrickCombos(player, &work->gameWork);
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_PISTON);
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, lr}
@@ -888,10 +1222,46 @@ _0216822C:
 #endif
 }
 
+// The player, carried by the first head, meets the second head's box: he is thrown the other way.
 NONMATCH_FUNC void LargePiston__OnDefend_2168300(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    LargePiston *work = (LargePiston *)rect2->parent;
+    Player *player    = (Player *)rect1->parent;
 
+    s32 length = MTM_MATH_CLIP(work->gameWork.mapObject->left, 0, LARGEPISTON_LENGTH_MAX);
+
+    if (work == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    if (player->objWork.state != (StageTaskState)Player__State_LargePiston1)
+        return;
+
+    fx32 velX;
+    fx32 velY;
+    fx32 velZ;
+    fx32 delay;
+    if (work->gameWork.mapObject->id == MAPOBJECT_88)
+    {
+        velX  = length * FLOAT_TO_FX32(1.5) + FLOAT_TO_FX32(7.0);
+        velY  = 0;
+        velZ  = -FLOAT_TO_FX32(9.0);
+        delay = FX32_FROM_WHOLE(length);
+    }
+    else
+    {
+        delay = FX32_FROM_WHOLE(length);
+        velY  = ((-delay - FLOAT_TO_FX32(6.5)) * FLOAT_TO_FX32(0.75)) >> FX32_SHIFT;
+        velX  = -FLOAT_TO_FX32(7.5);
+        velZ  = -FLOAT_TO_FX32(8.0);
+        if (work->gameWork.mapObject->id == MAPOBJECT_171)
+            velX = FLOAT_TO_FX32(7.5);
+    }
+    Player__Action_LargePiston2(player, &work->gameWork, velX, velY, velZ, delay);
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_PISTON);
 #else
 // clang-format off
 	stmdb sp!, {r3, lr}
@@ -961,10 +1331,26 @@ _021683BC:
 #endif
 }
 
+// The player reaches the third box on his way: the second head starts to move.
 NONMATCH_FUNC void LargePiston__OnDefend_21683F0(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    LargePiston *work = (LargePiston *)rect2->parent;
+    Player *player    = (Player *)rect1->parent;
 
+    if (work == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    if (player->objWork.state != (StageTaskState)Player__State_LargePiston1 || work->state2 != NULL)
+        return;
+
+    work->gameWork.objWork.userTimer = 0;
+    work->field_518                  = 0;
+    work->dword4E0[1]                = work->dword51C;
+    work->state2                     = LargePiston__State2_2167F28;
 #else
 // clang-format off
 	ldr r3, [r1, #0x1c]
@@ -1001,10 +1387,51 @@ NONMATCH_FUNC void LargePiston__OnDefend_21683F0(OBS_RECT_WORK *rect1, OBS_RECT_
 #endif
 }
 
+// Draws the two heads of the piston, and on a wall the sprite of its housing.
 NONMATCH_FUNC void LargePiston__Draw(void)
 {
 #ifdef NON_MATCHING
+    LargePiston *work = TaskGetWorkCurrent(LargePiston);
 
+    OBS_ACTION3D_NN_WORK *aniModel  = work->gameWork.objWork.obj_3d;
+    OBS_ACTION2D_BAC_WORK *aniSprite = work->gameWork.objWork.obj_2d;
+
+    u32 displayFlag = work->gameWork.objWork.displayFlag;
+    if (work->gameWork.mapObject->id != MAPOBJECT_88)
+    {
+        displayFlag |= DISPLAY_FLAG_LOCK_LIGHT_DIR;
+        if (work->gameWork.mapObject->id == MAPOBJECT_171)
+            displayFlag |= DISPLAY_FLAG_FLIP_X;
+    }
+
+    VecFx32 position = work->gameWork.objWork.position;
+    position.x += work->dword4E0[0].x + work->field_4F8[0].x;
+    position.y += work->dword4E0[0].y + work->field_4F8[0].y;
+    position.z += work->dword4E0[0].z + work->field_4F8[0].z;
+
+    work->aniPiston3D.ani.work.scale.x = LARGEPISTON_HEAD1_SCALE;
+    work->aniPiston3D.ani.work.scale.y = LARGEPISTON_HEAD1_SCALE;
+    work->aniPiston3D.ani.work.scale.z = LARGEPISTON_HEAD1_SCALE;
+    StageTask__Draw3DEx(&aniModel->ani.work, &position, &work->direction1, &work->gameWork.objWork.scale, &displayFlag, NULL, NULL, NULL);
+
+    if (work->gameWork.mapObject->id != MAPOBJECT_88)
+    {
+        aniSprite->ani.flags |= ANIMATORSPRITEDS_FLAG_DISABLE_A;
+        StageTask__Draw2DEx(&aniSprite->ani, &position, NULL, NULL, &displayFlag, NULL, NULL);
+    }
+
+    if (work->dword4E0[1].z >= LARGEPISTON_HEAD2_DRAW_LIMIT)
+        return;
+
+    position = work->gameWork.objWork.position;
+    position.x += work->dword4E0[1].x + work->field_4F8[1].x;
+    position.y += work->dword4E0[1].y + work->field_4F8[1].y;
+    position.z += work->dword4E0[1].z + work->field_4F8[1].z;
+
+    work->aniPiston3D.ani.work.scale.x = LARGEPISTON_HEAD2_SCALE;
+    work->aniPiston3D.ani.work.scale.y = LARGEPISTON_HEAD2_SCALE;
+    work->aniPiston3D.ani.work.scale.z = LARGEPISTON_HEAD2_SCALE;
+    StageTask__Draw3DEx(&aniModel->ani.work, &position, &work->direction2, &work->gameWork.objWork.scale, &displayFlag, NULL, NULL, NULL);
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}

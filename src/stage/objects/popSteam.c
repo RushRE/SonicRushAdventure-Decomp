@@ -637,8 +637,9 @@ NONMATCH_FUNC void PopSteam__State_Active(PopSteam *work)
                     break;
             }
 
-            EffectSteamEffect__Create(type, work->gameWork.objWork.position.x + offsetX, work->gameWork.objWork.position.y + offsetY, steamVelX, steamVelY,
-                                      FX32_FROM_WHOLE(FX_DivS32(FX32_FROM_WHOLE(work->steamPos), force)));
+            // the position is read after the division
+            fx32 reach = FX32_FROM_WHOLE(FX_DivS32(FX32_FROM_WHOLE(work->steamPos), force));
+            EffectSteamEffect__Create(type, work->gameWork.objWork.position.x + offsetX, work->gameWork.objWork.position.y + offsetY, steamVelX, steamVelY, reach);
         }
 
         ProcessSpatialSfx(work->gameWork.objWork.sequencePlayerPtr, &work->gameWork.objWork.position);

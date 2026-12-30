@@ -28,13 +28,23 @@ static HUD *hudWorkSingleton;
 static s32 lapID;
 static LapTimeHUD *lapTimes;
 
+#ifdef NON_MATCHING
+u16 bossGaugeNameAnimIDs[3] = { 10, 11, 12 };
+u16 tensionGaugeColors[5] = { 0x7FFF, 0x7E80, 0x029F, 0x001F, 0x035F };
+u32 bossGaugeNameVRAMPixels[3] = { 10, 11, 12 };
+#else
 NOT_DECOMPILED u16 bossGaugeNameAnimIDs[3];
 NOT_DECOMPILED u16 tensionGaugeColors[5];
 NOT_DECOMPILED u32 bossGaugeNameVRAMPixels[3];
+#endif
 NOT_DECOMPILED void *HUD__ringDigitTable;
 NOT_DECOMPILED void *HUD__uiElementAnimID;
 NOT_DECOMPILED void *HUD__uiElementPaletteRow;
+#ifdef NON_MATCHING
+const u16 bossGaugeAnimIDs[13] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+#else
 NOT_DECOMPILED const u16 bossGaugeAnimIDs[13];
+#endif
 
 NOT_DECOMPILED const char *aAcFixBac;
 NOT_DECOMPILED const char *aAcFixContBac_0;

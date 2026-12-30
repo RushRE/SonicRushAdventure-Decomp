@@ -222,7 +222,12 @@ void ArchiveFile__LoadFiles(void *archive, va_list args)
 
     NNS_FndMountArchive(&arc, "ERU", archive);
 
+#ifdef NON_MATCHING
+    // va_list is only a pointer by itself in mwcc
+    while (**(void ***)&args != NULL)
+#else
     while (*((void **)args) != NULL)
+#endif
     {
         void **resource   = va_arg(args, void **);
         size_t identifier = va_arg(args, size_t);

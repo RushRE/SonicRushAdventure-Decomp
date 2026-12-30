@@ -2,7 +2,7 @@
 #include <game/graphics/swapBuffer3D.h>
 #include <game/stage/gameSystem.h>
 #include <game/object/obj.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 
 // --------------------
 // VARIABLES
@@ -861,8 +861,8 @@ void BossFX3D__Destructor(Task *task)
 void BossFX3D__State_Billboard(BossFX3D *work)
 {
     VecFx32 position;
-    Unknown206703C unknown1;
-    Unknown2066510 unknown2;
+    VecMathPlane plane;
+    VecMathLine line;
     VecFx32 camDir;
     VecFx32 camEnd;
 
@@ -872,9 +872,9 @@ void BossFX3D__State_Billboard(BossFX3D *work)
     VEC_Normalize(&camDir, &camDir);
     VEC_MultAdd(FLOAT_TO_FX32(11.0), &camDir, NNS_G3dGlbGetCameraPos(), &camEnd);
 
-    Unknown2066510__Func_206703C(&unknown1, &camDir, &camEnd);
-    Unknown2066510__Func_2066F88(NNS_G3dGlbGetCameraPos(), &position, &unknown2);
-    Unknown2066510__Func_20670F8(&unknown1, &unknown2, &work->aniModel.ani.work.translation);
+    VecMath__SetPlane(&plane, &camDir, &camEnd);
+    VecMath__SetLine(NNS_G3dGlbGetCameraPos(), &position, &line);
+    VecMath__ProjectOnPlane(&plane, &line, &work->aniModel.ani.work.translation);
 }
 
 void BossFX3D__State_CondorTackle(BossFX3D *work)

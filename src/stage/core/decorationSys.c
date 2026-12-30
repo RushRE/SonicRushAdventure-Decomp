@@ -166,6 +166,10 @@ NOT_DECOMPILED const struct DecorConfig decorInfo3D[];
 
 NOT_DECOMPILED const struct DecorAsset decorAssets[DECOR_ASSET_COUNT];
 #else
+// One entry for each of the two whales
+static const s16 DecorationSys__rangeTable[2]  = { 50, 64 };         // half width of its cloud of points
+static const s16 DecorationSys__offsetTable[2] = { -0x400, -0x500 }; // how far the cloud sits from its place
+
 static const struct DecorRect DecorationSys__rectList[DECOR_COMMONTYPE_COUNT] = {
     [DECOR_COMMONTYPE_STATIC]                 = { -48, -32, 0, 0 },
     [DECOR_COMMONTYPE_BREAKABLE]              = { -20, -20, 20, 0 },
@@ -3762,9 +3766,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 baseVelY = player->objWork.move.y - 0x5000;
                 for (s32 i = 0; i < 2; i++)
                 {
-                    EffectBridgeDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                               decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), baseVelX + FX32_FROM_WHOLE(3 - ObjDispRandRepeat(7)),
-                                               baseVelY - FX32_FROM_WHOLE(ObjDispRandRepeat(4) + 4), mtMathRandRepeat(2));
+                    // drawn from the random numbers in this order
+                    u8 kind = mtMathRandRepeat(2);
+                    fx32 velY = baseVelY - FX32_FROM_WHOLE(mtMathRandRepeat(4) + 4);
+                    fx32 velX = baseVelX + FX32_FROM_WHOLE(ObjDispRandRange(-4, 4));
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectBridgeDebris__Create(x, y, velX, velY, kind);
                 }
             }
             else
@@ -3773,9 +3781,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 baseVelY = player->objWork.move.y - 0x5000;
                 for (s32 i = 0; i < 3; i++)
                 {
-                    EffectCoralDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                              decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), mtMathRandRange(-0x1000, 0x1000) + 2 * baseVelX,
-                                              baseVelY - mtMathRandRepeat(0x800), _021876CC[mtMathRandRepeat(8)]);
+                    // drawn from the random numbers in this order
+                    u8 kind = _021876CC[mtMathRandRepeat(8)];
+                    fx32 velY = baseVelY - mtMathRandRepeat(0x800);
+                    fx32 velX = mtMathRandRange2(-0xFFF, 0x1001) + 2 * baseVelX;
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectCoralDebris__Create(x, y, velX, velY, kind);
                 }
             }
         }
@@ -3786,9 +3798,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 force = player->objWork.move.x >> 1;
                 for (s32 i = 0; i < 2; i++)
                 {
-                    EffectBridgeDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                               decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), force + FX32_FROM_WHOLE(ObjDispRandRange(0, 2)),
-                                               -0x5000 - FX32_FROM_WHOLE(ObjDispRandRepeat(4) + 3), mtMathRandRepeat(2));
+                    // drawn from the random numbers in this order
+                    u8 kind = mtMathRandRepeat(2);
+                    fx32 velY = -0x5000 - FX32_FROM_WHOLE(mtMathRandRepeat(4) + 3);
+                    fx32 velX = force + FX32_FROM_WHOLE(ObjDispRandRange(-2, 2));
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectBridgeDebris__Create(x, y, velX, velY, kind);
 
                     force = -force;
                 }
@@ -3798,9 +3814,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 force = player->objWork.move.x;
                 for (s32 i = 0; i < 3; i++)
                 {
-                    EffectCoralDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                              decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), force + mtMathRandRange(-0x1000, 0x1000),
-                                              -0x5000 - mtMathRandRepeat(0x800), _021876CC[mtMathRandRepeat(8)]);
+                    // drawn from the random numbers in this order
+                    u8 kind = _021876CC[mtMathRandRepeat(8)];
+                    fx32 velY = -0x5000 - mtMathRandRepeat(0x800);
+                    fx32 velX = force + mtMathRandRange2(-0xFFF, 0x1001);
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectCoralDebris__Create(x, y, velX, velY, kind);
 
                     force = -force;
                 }
@@ -3813,9 +3833,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 force = player->objWork.move.x >> 2;
                 for (s32 i = 0; i < 2; i++)
                 {
-                    EffectBridgeDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                               decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), force + FX32_FROM_WHOLE(ObjDispRandRange(-1, -1)),
-                                               -0x3000 - FX32_FROM_WHOLE(ObjDispRandRange(0, 2)), mtMathRandRepeat(1));
+                    // drawn from the random numbers in this order
+                    u8 kind = mtMathRandRepeat(2);
+                    fx32 velY = -0x3000 - FX32_FROM_WHOLE(mtMathRandRepeat(2) + 1);
+                    fx32 velX = force + FX32_FROM_WHOLE(ObjDispRandRange(-2, 2));
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectBridgeDebris__Create(x, y, velX, velY, kind);
 
                     force = -force;
                 }
@@ -3825,9 +3849,13 @@ NONMATCH_FUNC void DecorationSys__OnDefend_Breakable(OBS_RECT_WORK *rect1, OBS_R
                 fx32 force = player->objWork.move.x >> 1;
                 for (s32 i = 0; i < 3; i++)
                 {
-                    EffectCoralDebris__Create(decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)),
-                                              decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange(-4, 4)), force + mtMathRandRange(-0x1000, 0x1000),
-                                              -0x3000 - mtMathRandRepeat(0x400), _021876CC[mtMathRandRepeat(8)]);
+                    // drawn from the random numbers in this order
+                    u8 kind = _021876CC[mtMathRandRepeat(8)];
+                    fx32 velY = -0x3000 - mtMathRandRepeat(0x400);
+                    fx32 velX = force + mtMathRandRange2(-0x7FF, 0x801);
+                    fx32 y = decor->objWork.position.y + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    fx32 x = decor->objWork.position.x + FX32_FROM_WHOLE(mtMathRandRange2(-3, 5));
+                    EffectCoralDebris__Create(x, y, velX, velY, kind);
 
                     force = -force;
                 }
@@ -4282,14 +4310,11 @@ NONMATCH_FUNC void DecorationSys__State_WhalePointCloud(StageDecoration *work)
 {
     // Will match when DecorationSys__offsetTable & DecorationSys__rangeTable are decompiled
 #ifdef NON_MATCHING
-    static const s16 rangeTable[]  = { 50, 64 };
-    static const s16 offsetTable[] = { -0x400, -0x500 };
-
     work->objWork.position.x = work->objWork.prevPosition.x + g_obj.camera[GRAPHICS_ENGINE_A].x;
     work->objWork.position.y = work->objWork.prevPosition.y + g_obj.camera[GRAPHICS_ENGINE_A].y;
-    work->objWork.position.x = work->objWork.position.x + offsetTable[work->mapDecor->id - MAPDECOR_261];
+    work->objWork.position.x = work->objWork.position.x + DecorationSys__offsetTable[work->mapDecor->id - MAPDECOR_261];
 
-    fx32 range = FX32_FROM_WHOLE(rangeTable[work->mapDecor->id - MAPDECOR_261]);
+    fx32 range = FX32_FROM_WHOLE(DecorationSys__rangeTable[work->mapDecor->id - MAPDECOR_261]);
     if (work->objWork.position.x - g_obj.camera[GRAPHICS_ENGINE_A].x < -range)
     {
         work->objWork.position.x += FLOAT_TO_FX32(256.0) + (range << 1);

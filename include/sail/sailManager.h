@@ -110,7 +110,7 @@ typedef struct SailManager_
     FontWindowAnimator fontWindow3;
     FontAnimator fontAnimator2;
     FontWindowMWControl fontWindowMW;
-    FontUnknown2058D78 fontUnknown;
+    FontSpriteCopy fontSpriteCopy;
     FontWindowAnimator fontWindow4;
     FontAnimator fontAnimator3;
     s16 nextEvent;

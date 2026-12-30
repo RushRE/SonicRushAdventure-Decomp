@@ -40,10 +40,375 @@ NOT_DECOMPILED void *aBpaGmkTruckLav;
 // FUNCTIONS
 // --------------------
 
+// --------------------
+// CONSTANTS
+// --------------------
+
+#define TRUCK_TASK_PRIORITY   (TASK_PRIORITY_UPDATE_LIST_START + 0x10F6)
+#define TRUCK_HEIGHT_NONE     0x7FFFFFFF // trackHeight outside the 3D part
+#define TRUCK_SLOT_NONE       -1         // no part marked as the last one
+#define TRUCK_LANE_NONE       -1         // the truck's way out of a part is not chosen yet
+#define TRUCK_CRUISE_SPEED    FLOAT_TO_FX32(6.0)
+#define TRUCK_TOP_SPEED       FLOAT_TO_FX32(9.0)
+#define TRUCK_PART_LENGTH     FLOAT_TO_FX32(300.0)
+#define TRUCK_CURVE_RADIUS    0x000BF153
+#define TRUCK_STRAIGHT_LENGTH 0x0012C000 // from the start of a straight way out to its end
+#define TRUCK_BENT_LENGTH     0x0010E3B5 // the same for a way out bent by 45 degrees
+#define TRUCK_TRACK_DEPTH     FLOAT_TO_FX32(21.0) // how far below trackHeight the truck rides
+#define TRUCK_TRACK_CLEAR_SIZE 0x2EA4 //? clears from trackList up to the first word of trackPosition
+#define TRUCK_CMDLIST_SIZE    0x800
+#define TRUCK_LAVA_DL_SIZE    0x100
+
+#define TRUCK_GEM_COUNT   8
+#define TRUCK_TRACK_MODELS 6
+
+#define TruckTrackLaneTable ((const u8 *)&Truck__byte_21885A4)            // ways out of each part shape, a bit each
+#define TruckLaneAngles     ((const u16 *)&Truck__stru_21885AA)           // heading of each way out
+#define TruckLavaScale      (*(const VecFx32 *)&Truck__stru_21885B0)
+#define TruckLavaTexCoords  ((const fx32(*)[2])&Truck__stru_21885BC)
+#define TruckLavaVertices   ((const VecFx32 *)&Truck__stru_21885DC)
+#define TruckGemVelocities  ((const VecFx32 *)&Truck__TruckJewelPositionTable)
+#define TruckTunnelCorners  ((const VecFx32 *)&Truck__stru_218866C) // pairs: near and far corner of each side
+#define TruckGemTypes       ((const u8 *)&Truck__TruckJewelTypeTable)
+#define TruckGemFlags       ((const u8 *)&Truck__TruckJewelFlagTable)
+#define TruckObjectOffsets  ((const fx32(*)[4][2])&Truck__stru_21895C0) // per column: {along, across} of each place
+
+// --------------------
+// ENUMS
+// --------------------
+
+// gameWork.flags of the truck
+enum TruckFlags
+{
+    TRUCK_FLAG_RIDDEN      = 1 << 0, // the player has got in
+    TRUCK_FLAG_IN_3D       = 1 << 1, // it has gone into the 3D tunnel
+    TRUCK_FLAG_NO_AIR_JUMP = 1 << 2, // falling on the rails: the jump can no longer be cut
+    TRUCK_FLAG_JUMPING_3D  = 1 << 3, // in the air in the 3D tunnel
+    TRUCK_FLAG_ROLL_SOUND  = 1 << 4, // the empty truck's rolling sound is playing
+};
+
+#define TRUCK_RING_FLAG_COLLECTED (1 << 0)
+#define TRUCK_BOMB_FLAG_FALLING   (1 << 0)
+
+// --------------------
+// INLINE FUNCTIONS
+// --------------------
+
+// What every 3D sprite of the truck's part of the game gets: the camera's turn and fog.
+RUSH_INLINE void Truck__SetupObjectSprite(AnimatorSprite3D *animator)
+{
+    animator->work.matrixOpIDs[0] = MATRIX_OP_SET_CAMERA_ROT_33;
+    animator->work.matrixOpIDs[1] = MATRIX_OP_FLUSH_P_CAMERA3D;
+    animator->polygonAttr.enableFog = TRUE;
+    AnimatorSprite3D__ProcessAnimationFast(animator);
+    animator->animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+}
+
+RUSH_INLINE void Truck__SetupSprite3D(AnimatorSprite3D *animator, void *file, u16 animID, AnimatorFlags flags, VRAMPixelKey texture, VRAMPaletteKey palette)
+{
+    AnimatorSprite3D__Init(animator, 0, file, animID, flags, texture, palette);
+    animator->work.matrixOpIDs[0] = MATRIX_OP_SET_CAMERA_ROT_33;
+    animator->work.matrixOpIDs[1] = MATRIX_OP_FLUSH_P_CAMERA3D;
+    animator->polygonAttr.enableFog = TRUE;
+    AnimatorSprite3D__ProcessAnimationFast(animator);
+}
+
+RUSH_INLINE void Truck__GetCamera(fx32 *x, fx32 *y)
+{
+    if (g_obj.cameraFunc != NULL)
+    {
+        g_obj.cameraFunc(x, y);
+    }
+    else
+    {
+        *x = g_obj.camera[GRAPHICS_ENGINE_A].x;
+        *y = g_obj.camera[GRAPHICS_ENGINE_A].y;
+    }
+}
+
+// Puts an object on one way out of a part, at one of the places of a column.
+RUSH_INLINE void Truck__PlaceOnTrack(Truck3DObject *object, Truck3DTrack *part, s32 lane, s32 column, s32 place, fx32 y)
+{
+    fx32 along;
+    fx32 across;
+
+    AkMath__Func_2002C98(TruckObjectOffsets[column][place][1], TruckObjectOffsets[column][place][0], &along, &across,
+                         (u16)(part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0)));
+
+    object->position.x = across + part->position[lane].x;
+    object->position.y = y;
+    object->position.z = along + part->position[lane].z;
+}
+
+// The matrix that carries a place of the track (x, z from the origin) to where the camera sees it: turned by the
+// way out's heading, turned back by the truck's, and moved by the camera's offset along the part.
+RUSH_INLINE void Truck__MakeViewMtx(Truck *work, MtxFx43 *mtxView, MtxFx43 *mtxStep, u16 laneAngle, u16 truckAngle, fx32 x, fx32 z)
+{
+    MTX_RotY43(mtxView, SinFX(laneAngle), CosFX(laneAngle));
+    MTX_Identity43(mtxStep);
+    MTX_TransApply43(mtxStep, mtxStep, x, 0, z);
+    MTX_Concat43(mtxView, mtxStep, mtxView);
+    MTX_RotY43(mtxStep, SinFX(truckAngle), CosFX(truckAngle));
+    MTX_Concat43(mtxView, mtxStep, mtxView);
+    MTX_Identity43(mtxStep);
+    MTX_TransApply43(mtxStep, mtxStep, work->cameraOffset.x, work->cameraOffset.y, work->cameraOffset.z);
+    MTX_Concat43(mtxView, mtxStep, mtxView);
+}
+
+// The truck falls back to the 3D track after a jump.
+RUSH_INLINE void Truck__Fall3D(Truck *work)
+{
+    work->gameWork.objWork.velocity.y += MultiplyFX(work->gameWork.objWork.gravityStrength, g_obj.speed);
+    if (work->gameWork.objWork.velocity.y > work->gameWork.objWork.terminalVelocity)
+        work->gameWork.objWork.velocity.y = work->gameWork.objWork.terminalVelocity;
+
+    work->gameWork.objWork.position.y += work->gameWork.objWork.velocity.y;
+
+    fx32 floor = work->trackHeight - TRUCK_TRACK_DEPTH;
+    if (work->gameWork.objWork.position.y >= floor)
+    {
+        work->gameWork.objWork.position.y = floor;
+        work->gameWork.flags &= ~TRUCK_FLAG_JUMPING_3D;
+        work->gameWork.objWork.velocity.y = 0;
+        u8 volume = GetSfxVolume();
+        NNS_SndPlayerSetVolume(work->gameWork.objWork.sequencePlayerPtr, volume);
+    }
+}
+
+// A point given from the part's start, turned to the heading of one of its ways out.
+RUSH_INLINE void Truck__RotateToLane(const Truck3DTrack *part, s32 lane, fx32 *x, fx32 *z)
+{
+    AkMath__Func_2002C98(*x, *z, x, z, (u16)(part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0)));
+}
+
+// A candle's height over the track, a little random.
+RUSH_INLINE fx32 Truck__CandleHeight(s32 base)
+{
+    return FX32_FROM_WHOLE(mtMathRandRepeat(32) - base);
+}
+
+// Two candle walls along a curve: one candle each step of the arc, at random left out.
+RUSH_INLINE void Truck__PlaceCandleArc(Truck3DTrack *part, s32 lane, VecFx32 *inner, VecFx32 *outer, s32 count, u16 angle, fx32 centre, s32 turn)
+{
+    s32 i;
+
+    for (i = 0; i < count; i++)
+    {
+        fx32 along;
+        fx32 across;
+
+        if ((mtMathRand() & 2) != 0)
+        {
+            inner[i].y = 0;
+            continue;
+        }
+
+        AkMath__Func_2002C98(0, TRUCK_CURVE_RADIUS + 0x30000, &along, &across, angle);
+        across += centre;
+        Truck__RotateToLane(part, lane, &along, &across);
+        inner[i].x = across + part->position[lane].x;
+        inner[i].y = Truck__CandleHeight(100);
+        inner[i].z = along + part->position[lane].z;
+
+        s32 angle2 = angle + ((mtMathRand() & 1) != 0 ? 0x555 : -0x555);
+        AkMath__Func_2002C98(0, TRUCK_CURVE_RADIUS + 0x38000, &along, &across, angle2);
+        across += centre;
+        Truck__RotateToLane(part, lane, &along, &across);
+        outer[i].x = across + part->position[lane].x;
+        angle += turn;
+        outer[i].y = Truck__CandleHeight(90);
+        outer[i].z = along + part->position[lane].z;
+    }
+
+    for (; i < TRUCK_CANDLE_COUNT; i++)
+        inner[i].y = 0;
+}
+
+// Two candle walls along a straight stretch, at one side of it.
+RUSH_INLINE void Truck__PlaceCandleRow(Truck3DTrack *part, s32 lane, VecFx32 *inner, VecFx32 *outer, s32 count, fx32 width, fx32 outerWidth)
+{
+    fx32 distance = -0xFA000;
+    s32 i;
+
+    for (i = 0; i < count; i++)
+    {
+        fx32 along;
+        fx32 across;
+
+        if ((mtMathRand() & 2) != 0)
+        {
+            inner[i].y = 0;
+            continue;
+        }
+
+        AkMath__Func_2002C98(distance, width, &along, &across, (u16)(part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0)));
+        inner[i].x = across + part->position[lane].x;
+        inner[i].y = Truck__CandleHeight(100);
+        inner[i].z = along + part->position[lane].z;
+
+        s32 offset = (mtMathRand() & 1) != 0 ? 0x19000 : -0x19000;
+        AkMath__Func_2002C98(distance + offset, outerWidth, &along, &across, (u16)(part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0)));
+        distance += 0x64000;
+        outer[i].x = across + part->position[lane].x;
+        outer[i].y = Truck__CandleHeight(90);
+        outer[i].z = along + part->position[lane].z;
+    }
+
+    for (; i < TRUCK_CANDLE_COUNT; i++)
+        inner[i].y = 0;
+}
+
+// Sets up the mine truck: its sprite, the 3D models of the truck and of the tunnel track, the shared ring, sparkle and
+// candle animations, the dark tunnel drawn around the 3D part, and the gems it carries.
 NONMATCH_FUNC Truck *Truck__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(Truck__Destructor, TASK_FLAG_NONE, 0, TRUCK_TASK_PRIORITY, TASK_GROUP(2), Truck);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck *work = TaskGetWork(task, Truck);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
+
+    work->cmdList = HeapAllocHead(HEAP_SYSTEM, TRUCK_CMDLIST_SIZE);
+
+    work->gameWork.objWork.moveFlag = (work->gameWork.objWork.moveFlag & ~STAGE_TASK_MOVE_FLAG_DISABLE_OBJ_COLLISIONS)
+                                      | (STAGE_TASK_MOVE_FLAG_USE_SLOPE_FORCES | STAGE_TASK_MOVE_FLAG_HAS_GRAVITY | STAGE_TASK_MOVE_FLAG_USE_SLOPE_ACCELERATION
+                                         | STAGE_TASK_MOVE_FLAG_STEP_TOWARDS_ANGLES | STAGE_TASK_MOVE_FLAG_CAN_BE_PUSHED);
+    work->trackHeight  = TRUCK_HEIGHT_NONE;
+    work->endTrackSlot = TRUCK_SLOT_NONE;
+
+    ObjObjectAction2dBACLoad(&work->gameWork.objWork, &work->gameWork.animator, "/act/ac_gmk_truck.bac", GetObjectDataWork(OBJDATAWORK_180), gGameArchiveStage, 24);
+    ObjActionAllocSpritePalette(&work->gameWork.objWork, 0, 57);
+    StageTask__SetAnimatorOAMOrder(&work->gameWork.objWork, SPRITE_ORDER_23);
+    StageTask__SetAnimatorPriority(&work->gameWork.objWork, SPRITE_PRIORITY_2);
+    StageTask__SetAnimation(&work->gameWork.objWork, 0);
+
+    OBS_DATA_WORK *modelFile = GetObjectDataWork(OBJDATAWORK_183);
+    ObjAction3dNNModelLoad(&work->gameWork.objWork, &work->aniTruck, "/mod/gmk_truck.nsbmd", 0, modelFile, gGameArchiveStage);
+    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+    work->aniTruck.ani.work.scale.x = 0x4F32;
+    work->aniTruck.ani.work.scale.y = 0x4F32;
+    work->aniTruck.ani.work.scale.z = 0x4F32;
+
+    s32 i;
+    for (i = 0; i < TRUCK_TRACK_MODELS; i++)
+    {
+        AnimatorMDL *model = &work->aniTruckTrack[i];
+        AnimatorMDL__Init(model, ANIMATOR_FLAG_NONE);
+        AnimatorMDL__SetResource(model, (NNSG3dResFileHeader *)modelFile->fileData, i + 1, FALSE, FALSE);
+        model->work.scale.x = 0x4F32;
+        model->work.scale.y = 0x4F32;
+        model->work.scale.z = 0x4F32;
+    }
+
+    void *ringFile = ObjDataLoad(NULL, "/act/ac_itm_ring3d.bac", gGameArchiveStage);
+    Truck__SetupSprite3D(&work->aniRing, ringFile, 0, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_UNCOMPRESSED_PALETTES | ANIMATOR_FLAG_DISABLE_LOOPING,
+                         VRAMSystem__AllocTexture(0x80, FALSE), VRAMSystem__AllocPalette(0x10, FALSE));
+    work->aniRing.animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+    Truck__SetupSprite3D(&work->aniRingSparkle, ringFile, 1, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_UNCOMPRESSED_PALETTES | ANIMATOR_FLAG_UNCOMPRESSED_PIXELS,
+                         VRAMSystem__AllocTexture(0x300, FALSE), VRAMSystem__AllocPalette(0x10, FALSE));
+    work->aniRingSparkle.animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES | ANIMATOR_FLAG_DISABLE_SPRITE_PARTS;
+
+    void *candleFile = ObjDataLoad(NULL, "/act/ac_gmk_truck_candle3d.bac", gGameArchiveStage);
+    Truck__SetupSprite3D(&work->aniCandle1, candleFile, 0, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_UNCOMPRESSED_PALETTES,
+                         VRAMSystem__AllocTexture(0x400, FALSE), VRAMSystem__AllocPalette(0x10, FALSE));
+    work->aniCandle1.animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+    Truck__SetupSprite3D(&work->aniCandle2, candleFile, 1, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_DISABLE_PALETTES,
+                         VRAMSystem__AllocTexture(0x400, FALSE), work->aniCandle1.animatorSprite.vramPalette);
+
+    InitPaletteAnimator(&work->palCandle, ObjDataLoad(NULL, "/bpa/gmk_truck_candle.bpa", gGameArchiveStage), 0, ANIMATORBPA_FLAG_CAN_LOOP, PALETTE_MODE_TEXTURE,
+                        work->aniCandle2.animatorSprite.vramPalette);
+
+    VecFx32 step[6];
+    for (i = 0; i < 6; i++)
+    {
+        step[i].x = FX_DivS32(TruckTunnelCorners[2 * i].x - TruckTunnelCorners[2 * i + 1].x, 0x88);
+        step[i].y = TruckTunnelCorners[2 * i + 1].y;
+        step[i].z = FX_DivS32(TruckTunnelCorners[2 * i].z - TruckTunnelCorners[2 * i + 1].z, 0x88);
+    }
+
+    // the tunnel: 16 rings of six walls, each ring longer and more opaque than the one before
+    G3_BeginMakeDL(&work->gxInfo, work->cmdList, TRUCK_CMDLIST_SIZE);
+    G3C_MtxMode(&work->gxInfo, GX_MTXMODE_POSITION);
+    G3C_Color(&work->gxInfo, GX_RGB(0, 0, 0));
+
+    s32 ringIndex;
+    s32 length     = 0;
+    s32 prevLength = 0;
+    for (ringIndex = 0; ringIndex < 16; ringIndex++)
+    {
+        length += ringIndex + 1;
+        G3C_PolygonAttr(&work->gxInfo, 0, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, ((ringIndex * 28) / 16 + 3) & 0x1F, GX_POLYGON_ATTR_MISC_NONE);
+        G3C_Begin(&work->gxInfo, GX_BEGIN_QUAD_STRIP);
+
+        for (i = 0; i < 6; i++)
+        {
+            VecFx32 vertex;
+
+            vertex.x = TruckTunnelCorners[2 * i + 1].x + length * step[i].x;
+            vertex.y = step[i].y;
+            vertex.z = TruckTunnelCorners[2 * i + 1].z + length * step[i].z;
+            G3C_Vtx(&work->gxInfo, vertex.x >> 9, vertex.y >> 9, vertex.z >> 9);
+
+            VecFx32 prevVertex;
+
+            prevVertex.x = TruckTunnelCorners[2 * i + 1].x + prevLength * step[i].x;
+            prevVertex.y = step[i].y;
+            prevVertex.z = TruckTunnelCorners[2 * i + 1].z + prevLength * step[i].z;
+            G3C_Vtx(&work->gxInfo, prevVertex.x >> 9, prevVertex.y >> 9, prevVertex.z >> 9);
+        }
+
+        G3C_End(&work->gxInfo);
+        prevLength = length;
+    }
+    G3_EndMakeDL(&work->gxInfo);
+    DC_FlushRange(work->cmdList, TRUCK_CMDLIST_SIZE);
+
+    work->gameWork.colliders[0].parent = &work->gameWork.objWork;
+    ObjRect__SetGroupFlags(&work->gameWork.colliders[0], 1, 2);
+    work->gameWork.colliders[0].flag &= ~(OBS_RECT_WORK_FLAG_SYS_WILL_DEF_THIS_FRAME | OBS_RECT_WORK_FLAG_SYS_HAD_DEF_THIS_FRAME);
+    work->gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_ALLOW_MULTI_ATK_PER_FRAME;
+    ObjRect__SetBox2D(&work->gameWork.colliders[0].rect, -32, -32, 32, 32);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], 0, 0);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[0], 0xFFFF, 0xFF);
+    work->gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+    work->gameWork.colliders[0].flag &= ~OBS_RECT_WORK_FLAG_ENABLED;
+
+    work->gameWork.colliders[1].parent = &work->gameWork.objWork;
+    ObjRect__SetBox2D(&work->gameWork.colliders[1].rect, -32, -32, 32, 32);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[1], 0, 0);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[1], 0xFFEF, 0);
+    work->gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+    ObjRect__SetOnDefend(&work->gameWork.colliders[1], Truck__OnDefend_21712A4);
+
+    work->gameWork.colliders[2].parent = NULL;
+    StageTask__SetHitbox(&work->gameWork.objWork, -32, 5, 32, 21);
+
+    work->gameWork.collisionObject.work.parent    = &work->gameWork.objWork;
+    work->gameWork.collisionObject.work.diff_data = StageTask__DefaultDiffData;
+    work->gameWork.collisionObject.work.width     = 64;
+    work->gameWork.collisionObject.work.height    = 64;
+    work->gameWork.collisionObject.work.ofst_x    = -32;
+    work->gameWork.collisionObject.work.ofst_y    = -34;
+
+    work->gameWork.objWork.pushCap           = FLOAT_TO_FX32(12.0);
+    work->gameWork.objWork.slopeAcceleration = FLOAT_TO_FX32(0.125);
+    work->gameWork.objWork.maxSlopeSpeed     = FLOAT_TO_FX32(11.0);
+    SetTaskState(&work->gameWork.objWork, Truck__State_2170D44);
+    work->gameWork.objWork.viewOutOffsetBoundsLeft  = -128;
+    work->gameWork.objWork.viewOutOffsetBoundsRight = 256;
+
+    for (i = 0; i < TRUCK_GEM_COUNT; i++)
+    {
+        EffectTruckJewel__Create(&work->gameWork.objWork, TruckGemVelocities[i].x, TruckGemVelocities[i].y, TruckGemVelocities[i].z, TruckGemTypes[i], TruckGemFlags[i]);
+    }
+
+    work->gameWork.objWork.sequencePlayerPtr = AllocSndHandle();
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -564,10 +929,23 @@ _0216F284:
 #endif
 }
 
+// The player hops into a resting truck: it becomes solid no longer, takes his speed and starts to roll.
 NONMATCH_FUNC void Truck__Action_PlayerEnter(Player *player, Truck *truck)
 {
 #ifdef NON_MATCHING
+    if (truck->gameWork.mapObject->id != MAPOBJECT_173 || (truck->gameWork.flags & TRUCK_FLAG_RIDDEN) != 0)
+        return;
 
+    truck->gameWork.flags |= TRUCK_FLAG_RIDDEN;
+    truck->gameWork.parent                        = &player->objWork;
+    truck->gameWork.collisionObject.work.parent = NULL;
+    truck->gameWork.collisionObject.work.flag |= STAGE_TASK_OBJCOLLISION_FLAG_DISABLED;
+    truck->gameWork.objWork.groundVel = truck->gameWork.objWork.velocity.x = truck->gameWork.objWork.move.x;
+    SetTaskState(&truck->gameWork.objWork, Truck__State_2170E10);
+    StageTask__SetHitbox(&truck->gameWork.objWork, -6, 5, 6, 21);
+    truck->gameWork.flags &= ~TRUCK_FLAG_ROLL_SOUND;
+    NNS_SndPlayerStopSeq(truck->gameWork.objWork.sequencePlayerPtr, 0);
+    PlayHandleStageSfx(truck->gameWork.objWork.sequencePlayerPtr, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_TRUCK_RUN);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -624,10 +1002,44 @@ NONMATCH_FUNC void Truck__Action_PlayerEnter(Player *player, Truck *truck)
 #endif
 }
 
+// Sets up the barrier at the end of a stretch of rails: solid to the player, and it throws him out of the truck.
 NONMATCH_FUNC TruckBarrier *TruckBarrier__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), TruckBarrier);
+    if (task == HeapNull)
+        return NULL;
 
+    TruckBarrier *work = TaskGetWork(task, TruckBarrier);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
+
+    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+
+    ObjObjectAction2dBACLoad(&work->gameWork.objWork, &work->gameWork.animator, "/act/ac_gmk_truck.bac", GetObjectDataWork(OBJDATAWORK_180), gGameArchiveStage, 26);
+    ObjActionAllocSpritePalette(&work->gameWork.objWork, 0, 57);
+    StageTask__SetAnimatorOAMOrder(&work->gameWork.objWork, SPRITE_ORDER_23);
+    StageTask__SetAnimatorPriority(&work->gameWork.objWork, SPRITE_PRIORITY_1);
+    StageTask__SetAnimation(&work->gameWork.objWork, 4);
+
+    work->gameWork.colliders[0].parent = &work->gameWork.objWork;
+    ObjRect__SetGroupFlags(&work->gameWork.colliders[0], 1, 2);
+    ObjRect__SetBox2D(&work->gameWork.colliders[0].rect, -32, -64, 8, 0);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], 0x10, 0x40);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[0], 0xFFFF, 0xFF);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[0], NULL);
+    work->gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    work->gameWork.objWork.collisionObj           = NULL;
+    work->gameWork.collisionObject.work.parent    = &work->gameWork.objWork;
+    work->gameWork.collisionObject.work.diff_data = StageTask__DefaultDiffData;
+    work->gameWork.collisionObject.work.width     = 16;
+    work->gameWork.collisionObject.work.height    = 32;
+    work->gameWork.collisionObject.work.ofst_x    = -8;
+    work->gameWork.collisionObject.work.ofst_y    = -32;
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -738,10 +1150,26 @@ NONMATCH_FUNC TruckBarrier *TruckBarrier__Create(MapObject *mapObject, fx32 x, f
 #endif
 }
 
+// Takes the truck into the 3D tunnel: the track list starts empty and the entry sequence begins.
 NONMATCH_FUNC void Truck__Action_Enter3D(Truck *work)
 {
 #ifdef NON_MATCHING
+    if (work->gameWork.mapObject->id != MAPOBJECT_173)
+        return;
 
+    if (work->gameWork.objWork.state == (StageTaskState)Truck__State_2171064 || (work->gameWork.flags & TRUCK_FLAG_IN_3D) != 0)
+        return;
+
+    work->gameWork.flags |= TRUCK_FLAG_IN_3D;
+    work->gameWork.flags &= ~TRUCK_FLAG_JUMPING_3D;
+    work->gameWork.objWork.flag &= ~STAGE_TASK_FLAG_ON_PLANE_B;
+    SetTaskState(&work->gameWork.objWork, Truck__State_2171368);
+    work->gameWork.objWork.userWork = 0;
+    work->trackHeight               = TRUCK_HEIGHT_NONE;
+    work->endTrackSlot              = TRUCK_SLOT_NONE;
+    MI_CpuFill8(work->trackList, 0, TRUCK_TRACK_CLEAR_SIZE);
+    work->trackDir.y  = FLOAT_DEG_TO_IDX(180.0);
+    work->targetDir.y = FLOAT_DEG_TO_IDX(180.0);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -786,10 +1214,38 @@ NONMATCH_FUNC void Truck__Action_Enter3D(Truck *work)
 #endif
 }
 
+// Sets up an invisible trigger on the way into the 3D tunnel; how wide it is depends on what it does.
 NONMATCH_FUNC Truck3DTrigger *Truck3DTrigger__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DTrigger);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DTrigger *work = TaskGetWork(task, Truck3DTrigger);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->gameWork, mapObject, x, y);
+
+    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_DRAW;
+
+    s16 width;
+    if (mapObject->id == MAPOBJECT_178)
+        width = 92;
+    else if (mapObject->id >= MAPOBJECT_180 && mapObject->id <= MAPOBJECT_182)
+        width = 32;
+    else
+        width = 64;
+
+    work->gameWork.colliders[0].parent = &work->gameWork.objWork;
+    ObjRect__SetBox3D(&work->gameWork.colliders[0].rect, -64, -96, -256, width, 0, 256);
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], 0, 0);
+    ObjRect__SetDefenceStat(&work->gameWork.colliders[0], 0xFFFE, 0);
+    ObjRect__SetOnDefend(&work->gameWork.colliders[0], Truck3DTrigger__OnDefend_2173030);
+    work->gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -876,10 +1332,90 @@ _0216F6E4:
 #endif
 }
 
-NONMATCH_FUNC void Truck__Func_216F760(Truck *work, Truck3DUnknown *trackPart)
+// Places what a new part of the track holds: for each way out it has, the objects of its three columns.
+NONMATCH_FUNC void Truck__Func_216F760(Truck *work, Truck3DTrack *trackPart)
 {
 #ifdef NON_MATCHING
+    Truck3DObject *object;
+    s32 lane;
+    s32 column;
 
+    for (lane = 0; lane < TRUCK_TRACK_LANES; lane++)
+    {
+        if ((trackPart->trackFlags & (1 << lane)) == 0)
+            continue;
+
+        for (column = 0; column < TRUCK_TRACK_COLUMNS; column++)
+        {
+            s32 type = trackPart->objectType[1 + column];
+            fx32 x;
+            fx32 y;
+
+            if (type == 0)
+                continue;
+
+            if (type == 1 && !(gameState.gameMode == GAMEMODE_MISSION && gameState.missionType == MISSION_TYPE_REACH_GOAL_DEFEAT_BOSS_1RING))
+            {
+                // a row of up to three rings
+                x = work->gameWork.objWork.position.x - FLOAT_TO_FX32(256.0);
+                y = work->trackHeight - FLOAT_TO_FX32(48.0);
+
+                if (trackPart->count[column] > 2)
+                    trackPart->count[column] = 2;
+
+                s32 place = (trackPart->count[column] == 1 || trackPart->count[column] == 2) ? 0 : 1;
+                s32 i;
+                for (i = 0; i <= trackPart->count[column]; i++, place++)
+                {
+                    Truck3DRing *ring = (Truck3DRing *)GameObject__SpawnObject(MAPOBJECT_322, x, y, 0, 0, 0, 0, 0, 0);
+                    if (ring != NULL)
+                    {
+                        MI_CpuCopy8(&work->aniRingSparkle, &ring->aniRing, sizeof(ring->aniRing));
+                        ring->trackWork.gameWork.objWork.parentObj = &work->gameWork.objWork;
+                        Truck__PlaceOnTrack(&ring->trackWork, trackPart, lane, column, place, y);
+                        trackPart->objectPtr[lane][column][i] = &ring->trackWork;
+                    }
+                }
+            }
+            else
+            {
+                s32 place = 1;
+                x         = work->gameWork.objWork.position.x - FLOAT_TO_FX32(512.0);
+
+                switch (type)
+                {
+                    case 2: // item box
+                        y      = work->trackHeight - FLOAT_TO_FX32(48.0);
+                        object = (Truck3DObject *)GameObject__SpawnObject(MAPOBJECT_323, x, y, 0, trackPart->count[column], 0, 0, 0, 0);
+                        break;
+
+                    case 3: // bomb, hanging when it has a parameter
+                        y      = trackPart->count[column] != 0 ? work->trackHeight - FLOAT_TO_FX32(107.0) : work->trackHeight + TRUCK_TRACK_DEPTH;
+                        object = (Truck3DObject *)GameObject__SpawnObject(MAPOBJECT_324, x, y, 0, trackPart->count[column], 0, 0, 0, 0);
+                        break;
+
+                    case 4: // spike ball
+                        y      = work->trackHeight + TRUCK_TRACK_DEPTH;
+                        object = (Truck3DObject *)GameObject__SpawnObject(MAPOBJECT_325, x, y, 0, 0, 0, 0, 0, 0);
+                        break;
+
+                    case 5: // lava
+                        y      = work->trackHeight + TRUCK_TRACK_DEPTH;
+                        place  = 3;
+                        object = (Truck3DObject *)GameObject__SpawnObject(MAPOBJECT_326, x, y, 0, trackPart->count[column], 0, 0, 0, 0);
+                        break;
+                }
+
+                //? for rings in the mission above, and unknown types, `object` and `y` keep what the last spawn left
+                if (object != NULL)
+                {
+                    object->gameWork.objWork.parentObj = &work->gameWork.objWork;
+                    Truck__PlaceOnTrack(object, trackPart, lane, column, place, y);
+                    trackPart->objectPtr[lane][column][0] = object;
+                }
+            }
+        }
+    }
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -1159,10 +1695,29 @@ _0216FB28:
 #endif
 }
 
-NONMATCH_FUNC void Truck__Func_216FB6C(Truck3DUnknown *work)
+// Removes the objects of the ways out that a part no longer has.
+NONMATCH_FUNC void Truck__Func_216FB6C(Truck3DTrack *trackPart)
 {
 #ifdef NON_MATCHING
+    s32 lane;
 
+    for (lane = 0; lane < TRUCK_TRACK_LANES; lane++)
+    {
+        if ((trackPart->trackFlags & (1 << lane)) != 0)
+            continue;
+
+        Truck3DObject **objects = &trackPart->objectPtr[lane][0][0];
+        s32 i;
+        for (i = 0; i < TRUCK_TRACK_COLUMNS * TRUCK_COLUMN_OBJECTS; i++)
+        {
+            Truck3DObject *object = objects[i];
+            if (object != NULL && (object->gameWork.objWork.flag & (STAGE_TASK_FLAG_DESTROYED | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME)) == 0)
+            {
+                object->gameWork.objWork.flag |= STAGE_TASK_FLAG_DESTROY_NEXT_FRAME;
+                objects[i] = NULL;
+            }
+        }
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -1202,10 +1757,31 @@ _0216FBC8:
 #endif
 }
 
+// Sets up a ring of the 3D track.
 NONMATCH_FUNC Truck3DRing *Truck3DRing__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DRing);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DRing *work = TaskGetWork(task, Truck3DRing);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->trackWork.gameWork, mapObject, x, y);
+
+    work->trackWork.gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DISABLE_VIEWCHECK_EVENT;
+    SetTaskOutFunc(&work->trackWork.gameWork.objWork, Truck3DRing__Draw_216FD0C);
+
+    work->trackWork.gameWork.colliders[0].parent = &work->trackWork.gameWork.objWork;
+    ObjRect__SetBox3D(&work->trackWork.gameWork.colliders[0].rect, -8, -16, -4, 8, 0, 4);
+    ObjRect__SetAttackStat(&work->trackWork.gameWork.colliders[0], 0, 0);
+    ObjRect__SetDefenceStat(&work->trackWork.gameWork.colliders[0], 0xFFFE, 0);
+    work->trackWork.gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+    ObjRect__SetOnDefend(&work->trackWork.gameWork.colliders[0], Truck3DRing__OnDefend_216FDE8);
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -1283,10 +1859,33 @@ NONMATCH_FUNC Truck3DRing *Truck3DRing__Create(MapObject *mapObject, fx32 x, fx3
 #endif
 }
 
+// Draws a ring with the truck's shared ring animation; a collected one plays its own sparkle and then goes.
 NONMATCH_FUNC void Truck3DRing__Draw_216FD0C(void)
 {
 #ifdef NON_MATCHING
+    Truck3DRing *work = TaskGetWorkCurrent(Truck3DRing);
+    StageTask *parent = work->trackWork.gameWork.objWork.parentObj;
 
+    if (parent == NULL || (parent->flag & (STAGE_TASK_FLAG_DESTROYED | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME)) != 0)
+        return;
+
+    StageDisplayFlags displayFlag;
+    if ((work->trackWork.gameWork.flags & TRUCK_RING_FLAG_COLLECTED) != 0)
+    {
+        displayFlag = DISPLAY_FLAG_DISABLE_ROTATION;
+        StageTask__Draw3DEx(&work->aniRing.work, &work->trackWork.gameWork.objWork.position, NULL, &work->trackWork.gameWork.objWork.scale, &displayFlag, NULL, NULL,
+                            NULL);
+        if ((displayFlag & DISPLAY_FLAG_UNKNOWN_40000000) != 0)
+            work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DESTROYED;
+    }
+    else if (work->trackWork.gameWork.objWork.parentObj != NULL)
+    {
+        Truck *truck = (Truck *)work->trackWork.gameWork.objWork.parentObj;
+
+        displayFlag = DISPLAY_FLAG_DISABLE_UPDATE | DISPLAY_FLAG_DISABLE_ROTATION | DISPLAY_FLAG_DISABLE_LOOPING;
+        StageTask__Draw3DEx(&truck->aniRing.work, &work->trackWork.gameWork.objWork.position, NULL, &work->trackWork.gameWork.objWork.scale, &displayFlag, NULL, NULL,
+                            NULL);
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, lr}
@@ -1349,10 +1948,22 @@ _0216FD9C:
 #endif
 }
 
+// The player touches a ring of the track.
 NONMATCH_FUNC void Truck3DRing__OnDefend_216FDE8(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Truck3DRing *ring = (Truck3DRing *)rect2->parent;
+    Player *player    = (Player *)rect1->parent;
 
+    if (ring == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    Player__GiveRings(player, 1);
+    ring->trackWork.gameWork.flags |= TRUCK_RING_FLAG_COLLECTED;
+    ring->trackWork.gameWork.colliders[0].parent = NULL;
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -1380,10 +1991,43 @@ NONMATCH_FUNC void Truck3DRing__OnDefend_216FDE8(OBS_RECT_WORK *rect1, OBS_RECT_
 #endif
 }
 
+// Sets up an item box of the 3D track, with the picture of what it holds.
 NONMATCH_FUNC Truck3DItemBox *Truck3DItemBox__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(Truck3DItemBox__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DItemBox);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DItemBox *work = TaskGetWork(task, Truck3DItemBox);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->trackWork.gameWork, mapObject, x, y);
+
+    work->trackWork.gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->trackWork.gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION;
+    work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DISABLE_VIEWCHECK_EVENT;
+
+    void *boxFile = ObjDataLoad(GetObjectDataWork(OBJDATAWORK_190), "/act/ac_itm_box3d.bac", gGameArchiveStage);
+    Truck__SetupSprite3D(&work->aniBox, boxFile, 0, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_UNCOMPRESSED_PALETTES,
+                         VRAMSystem__AllocTexture(0x200, FALSE), VRAMSystem__AllocPalette(0x10, FALSE));
+    work->aniBox.animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+    Truck__SetupSprite3D(&work->aniIcon, boxFile, mapObject->left + 1, ANIMATOR_FLAG_DISABLE_SCREEN_BOUNDS_CHECK | ANIMATOR_FLAG_UNCOMPRESSED_PALETTES,
+                         VRAMSystem__AllocTexture(0x80, FALSE), VRAMSystem__AllocPalette(0x10, FALSE));
+    work->aniIcon.animatorSprite.flags |= ANIMATOR_FLAG_DISABLE_PALETTES;
+
+    SetTaskOutFunc(&work->trackWork.gameWork.objWork, Truck3DItemBox__Draw);
+
+    work->trackWork.gameWork.colliders[0].parent = &work->trackWork.gameWork.objWork;
+    ObjRect__SetBox3D(&work->trackWork.gameWork.colliders[0].rect, -13, -14, -4, 13, 12, 4);
+    ObjRect__SetAttackStat(&work->trackWork.gameWork.colliders[0], 0, 0);
+    ObjRect__SetDefenceStat(&work->trackWork.gameWork.colliders[0], 0xFFFE, 0);
+    work->trackWork.gameWork.colliders[0].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+    ObjRect__SetOnDefend(&work->trackWork.gameWork.colliders[0], Truck3DItemBox__OnDefend_21701EC);
+
+    SetTaskState(&work->trackWork.gameWork.objWork, Truck3DItemBox__State_21700D4);
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, lr}
@@ -1534,10 +2178,16 @@ NONMATCH_FUNC Truck3DItemBox *Truck3DItemBox__Create(MapObject *mapObject, fx32 
 #endif
 }
 
+// Releases the box's two animations and its sprite file.
 NONMATCH_FUNC void Truck3DItemBox__Destructor(Task *task)
 {
 #ifdef NON_MATCHING
+    Truck3DItemBox *work = TaskGetWork(task, Truck3DItemBox);
 
+    AnimatorSprite3D__Release(&work->aniBox);
+    AnimatorSprite3D__Release(&work->aniIcon);
+    ObjDataRelease(GetObjectDataWork(OBJDATAWORK_190));
+    GameObject__Destructor(task);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1560,10 +2210,12 @@ NONMATCH_FUNC void Truck3DItemBox__Destructor(Task *task)
 #endif
 }
 
+// Bobs the box up and down.
 NONMATCH_FUNC void Truck3DItemBox__State_21700D4(Truck3DItemBox *work)
 {
 #ifdef NON_MATCHING
-
+    work->trackWork.gameWork.objWork.userWork += 0x400;
+    work->trackWork.gameWork.objWork.offset.y = (SinFX((u16)work->trackWork.gameWork.objWork.userWork) * 97) >> 4;
 #else
 // clang-format off
 	ldr r1, [r0, #0x28]
@@ -1587,10 +2239,25 @@ NONMATCH_FUNC void Truck3DItemBox__State_21700D4(Truck3DItemBox *work)
 #endif
 }
 
+// Draws the box and the picture inside it.
 NONMATCH_FUNC void Truck3DItemBox__Draw(void)
 {
 #ifdef NON_MATCHING
+    Truck3DItemBox *work = TaskGetWorkCurrent(Truck3DItemBox);
+    StageTask *parent    = work->trackWork.gameWork.objWork.parentObj;
 
+    StageDisplayFlags displayFlag = work->trackWork.gameWork.objWork.displayFlag;
+
+    if (parent == NULL || (parent->flag & (STAGE_TASK_FLAG_DESTROYED | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME)) != 0)
+        return;
+
+    VecFx32 position = work->trackWork.gameWork.objWork.position;
+    position.x += work->trackWork.gameWork.objWork.offset.x;
+    position.y += work->trackWork.gameWork.objWork.offset.y;
+    position.z += work->trackWork.gameWork.objWork.offset.z;
+
+    StageTask__Draw3DEx(&work->aniBox.work, &position, NULL, &work->trackWork.gameWork.objWork.scale, &work->trackWork.gameWork.objWork.displayFlag, NULL, NULL, NULL);
+    StageTask__Draw3DEx(&work->aniIcon.work, &position, NULL, &work->trackWork.gameWork.objWork.scale, &displayFlag, NULL, NULL, NULL);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -1651,10 +2318,24 @@ NONMATCH_FUNC void Truck3DItemBox__Draw(void)
 #endif
 }
 
+// The player breaks an item box of the track and gets what it holds.
 NONMATCH_FUNC void Truck3DItemBox__OnDefend_21701EC(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Truck3DItemBox *box = (Truck3DItemBox *)rect2->parent;
+    Player *player      = (Player *)rect1->parent;
 
+    if (box == NULL || player == NULL)
+        return;
+
+    if (player->objWork.objType != STAGE_OBJ_TYPE_PLAYER || player->controlID != PLAYER_CONTROL_P1)
+        return;
+
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_ITEM_BREAK);
+    CreateEffectExplosion(&box->trackWork.gameWork.objWork, 0, 0, EXPLOSION_SMALL);
+    BreakItemBox((ItemBox *)box, player, box->trackWork.gameWork.mapObject->left);
+    CreateItemBoxReward(box->trackWork.gameWork.mapObject->left);
+    box->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1703,10 +2384,41 @@ NONMATCH_FUNC void Truck3DItemBox__OnDefend_21701EC(OBS_RECT_WORK *rect1, OBS_RE
 #endif
 }
 
+// Sets up a bomb of the 3D track; one with a parameter waits above the track and drops when the truck comes near.
 NONMATCH_FUNC Truck3DBomb *TruckBomb3D__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DBomb);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DBomb *work = TaskGetWork(task, Truck3DBomb);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->trackWork.gameWork, mapObject, x, y);
+
+    work->trackWork.gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->trackWork.gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION;
+    work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DISABLE_VIEWCHECK_EVENT;
+
+    ObjObjectAction3dBACLoad(&work->trackWork.gameWork.objWork, &work->aniBomb, "/act/ac_gmk_truck_bomb3d.bac", 0x800, 0x10, GetObjectDataWork(OBJDATAWORK_191),
+                             gGameArchiveStage);
+    Truck__SetupObjectSprite(&work->aniBomb.ani);
+    work->trackWork.gameWork.objWork.scale.x = FLOAT_TO_FX32(1.5);
+    work->trackWork.gameWork.objWork.scale.y = FLOAT_TO_FX32(1.5);
+    work->trackWork.gameWork.objWork.scale.z = FLOAT_TO_FX32(1.5);
+
+    work->trackWork.gameWork.colliders[1].parent = &work->trackWork.gameWork.objWork;
+    ObjRect__SetBox3D(&work->trackWork.gameWork.colliders[1].rect, -16, -32, -8, 16, 0, 8);
+    ObjRect__SetDefenceStat(&work->trackWork.gameWork.colliders[1], 0xFFFF, 0xFF);
+    work->trackWork.gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_ENABLED;
+    work->trackWork.gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+    ObjRect__SetOnAttack(&work->trackWork.gameWork.colliders[1], TruckBomb3D__OnHit_217050C);
+
+    if (mapObject->left != 0)
+        SetTaskState(&work->trackWork.gameWork.objWork, TruckBomb3D__State_217044C);
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -1817,10 +2529,37 @@ NONMATCH_FUNC Truck3DBomb *TruckBomb3D__Create(MapObject *mapObject, fx32 x, fx3
 #endif
 }
 
+// A hanging bomb waits for the truck to come near, then falls to the track.
 NONMATCH_FUNC void TruckBomb3D__State_217044C(Truck3DBomb *work)
 {
 #ifdef NON_MATCHING
+    StageTask *parent = work->trackWork.gameWork.objWork.parentObj;
+    if (parent == NULL)
+        return;
 
+    if ((work->trackWork.gameWork.flags & TRUCK_BOMB_FLAG_FALLING) != 0)
+    {
+        work->trackWork.gameWork.objWork.velocity.y += MultiplyFX(work->trackWork.gameWork.objWork.gravityStrength, g_obj.speed);
+        if (work->trackWork.gameWork.objWork.velocity.y > work->trackWork.gameWork.objWork.terminalVelocity)
+            work->trackWork.gameWork.objWork.velocity.y = work->trackWork.gameWork.objWork.terminalVelocity;
+
+        work->trackWork.position.y += work->trackWork.gameWork.objWork.velocity.y;
+
+        fx32 floor = ((Truck *)parent)->trackHeight + TRUCK_TRACK_DEPTH;
+        if (floor <= work->trackWork.position.y)
+        {
+            work->trackWork.position.y = floor;
+            SetTaskState(&work->trackWork.gameWork.objWork, NULL);
+        }
+    }
+    else
+    {
+        s32 z = (parent->position.z - work->trackWork.gameWork.objWork.position.z) >> 12;
+        s32 x = (parent->position.x - work->trackWork.gameWork.objWork.position.x) >> 12;
+
+        if (x * x + z * z <= 240 * 240)
+            work->trackWork.gameWork.flags |= TRUCK_BOMB_FLAG_FALLING;
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, lr}
@@ -1876,10 +2615,19 @@ _021704D0:
 #endif
 }
 
+// The bomb blows up on what it touches.
 NONMATCH_FUNC void TruckBomb3D__OnHit_217050C(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Truck3DBomb *bomb = (Truck3DBomb *)rect1->parent;
+    StageTask *other  = rect2->parent;
 
+    if (bomb == NULL)
+        return;
+
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_ZAKO_DOWN);
+    CreateEffectExplosion(other, 0, -FLOAT_TO_FX32(16.0), EXPLOSION_BIG);
+    bomb->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -1911,10 +2659,39 @@ NONMATCH_FUNC void TruckBomb3D__OnHit_217050C(OBS_RECT_WORK *rect1, OBS_RECT_WOR
 #endif
 }
 
+// Sets up a spike ball of the 3D track, which bounces.
 NONMATCH_FUNC Truck3DSpike *TruckSpike3D__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(GameObject__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DSpike);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DSpike *work = TaskGetWork(task, Truck3DSpike);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->trackWork.gameWork, mapObject, x, y);
+
+    work->trackWork.gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->trackWork.gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION;
+    work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DISABLE_VIEWCHECK_EVENT;
+
+    ObjObjectAction3dBACLoad(&work->trackWork.gameWork.objWork, &work->aniSpike, "/act/ac_gmk_truck_spike3d.bac", 0x800, 0x10, GetObjectDataWork(OBJDATAWORK_192),
+                             gGameArchiveStage);
+    Truck__SetupObjectSprite(&work->aniSpike.ani);
+    work->trackWork.gameWork.objWork.scale.x = FLOAT_TO_FX32(1.5);
+    work->trackWork.gameWork.objWork.scale.y = FLOAT_TO_FX32(1.5);
+    work->trackWork.gameWork.objWork.scale.z = FLOAT_TO_FX32(1.5);
+
+    work->trackWork.gameWork.colliders[1].parent = &work->trackWork.gameWork.objWork;
+    ObjRect__SetBox3D(&work->trackWork.gameWork.colliders[1].rect, -16, -32, -8, 16, 0, 8);
+    ObjRect__SetDefenceStat(&work->trackWork.gameWork.colliders[1], 0xFFFF, 0xFF);
+    work->trackWork.gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_ENABLED;
+    work->trackWork.gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    SetTaskState(&work->trackWork.gameWork.objWork, TruckSpike3D__State_2170714);
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, lr}
@@ -2021,10 +2798,22 @@ NONMATCH_FUNC Truck3DSpike *TruckSpike3D__Create(MapObject *mapObject, fx32 x, f
 #endif
 }
 
+// Makes the spike ball fall and bounce on the track.
 NONMATCH_FUNC void TruckSpike3D__State_2170714(Truck3DSpike *work)
 {
 #ifdef NON_MATCHING
+    StageTask *parent = work->trackWork.gameWork.objWork.parentObj;
+    if (parent == NULL)
+        return;
 
+    work->trackWork.gameWork.objWork.velocity.y += MultiplyFX(work->trackWork.gameWork.objWork.gravityStrength, g_obj.speed);
+    if (work->trackWork.gameWork.objWork.velocity.y > work->trackWork.gameWork.objWork.terminalVelocity)
+        work->trackWork.gameWork.objWork.velocity.y = work->trackWork.gameWork.objWork.terminalVelocity;
+
+    work->trackWork.position.y += work->trackWork.gameWork.objWork.velocity.y;
+
+    if (((Truck *)parent)->trackHeight + TRUCK_TRACK_DEPTH <= work->trackWork.position.y)
+        work->trackWork.gameWork.objWork.velocity.y = -0x3D00;
 #else
 // clang-format off
 	stmdb sp!, {r3, lr}
@@ -2061,10 +2850,74 @@ NONMATCH_FUNC void TruckSpike3D__State_2170714(Truck3DSpike *work)
 #endif
 }
 
+// Sets up a pool of lava of the 3D track: a textured quad with an animated palette, which hurts unless the map
+// object's parameter says otherwise.
 NONMATCH_FUNC Truck3DLava *TruckLava3D__Create(MapObject *mapObject, fx32 x, fx32 y, fx32 type)
 {
 #ifdef NON_MATCHING
+    Task *task = CreateStageTask(TruckLava3D__Destructor, TASK_FLAG_NONE, 0, TASK_PRIORITY_UPDATE_LIST_START + 0x1800, TASK_GROUP(2), Truck3DLava);
+    if (task == HeapNull)
+        return NULL;
 
+    Truck3DLava *work = TaskGetWork(task, Truck3DLava);
+    TaskInitWork8(work);
+
+    GameObject__InitFromObject(&work->trackWork.gameWork, mapObject, x, y);
+
+    work->drawData = HeapAllocHead(HEAP_SYSTEM, TRUCK_LAVA_DL_SIZE);
+    work->trackWork.gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+    work->trackWork.gameWork.objWork.displayFlag |= DISPLAY_FLAG_DISABLE_ROTATION;
+    work->trackWork.gameWork.objWork.flag |= STAGE_TASK_FLAG_DISABLE_VIEWCHECK_EVENT;
+
+    u16 animID = mapObject->left == 0 ? 1 : 0;
+
+    void *lavaFile      = ObjDataLoad(NULL, "/act/ac_gmk_truck_lava.bac", gGameArchiveStage);
+    work->vramTexture = VRAMSystem__AllocTexture(0x800, FALSE);
+    work->vramPalette = VRAMSystem__AllocPalette(0x10, FALSE);
+
+    AnimatorSprite3D aniLava;
+    AnimatorSprite3D__Init(&aniLava, 0, lavaFile, animID, ANIMATOR_FLAG_NONE, work->vramTexture, work->vramPalette);
+    AnimatorSprite3D__ProcessAnimationFast(&aniLava);
+
+    InitPaletteAnimator(&work->aniPalette, ObjDataLoad(NULL, "/bpa/gmk_truck_lava.bpa", gGameArchiveStage), 0, ANIMATORBPA_FLAG_CAN_LOOP, PALETTE_MODE_TEXTURE,
+                        work->vramPalette);
+
+    G3_BeginMakeDL(&work->gxdlInfo, work->drawData, TRUCK_LAVA_DL_SIZE);
+    G3C_PolygonAttr(&work->gxdlInfo, 0, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, 31, GX_POLYGON_ATTR_MISC_FOG);
+    G3C_TexPlttBase(&work->gxdlInfo, VRAMKEY_TO_KEY(work->vramPalette) & 0x1FFFF, GX_TEXFMT_PLTT16);
+    G3C_TexImageParam(&work->gxdlInfo, GX_TEXFMT_PLTT16, GX_TEXGEN_TEXCOORD, GX_TEXSIZE_S64, GX_TEXSIZE_T64, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE,
+                      GX_TEXPLTTCOLOR0_TRNS, VRAMKEY_TO_KEY(work->vramTexture) & 0x7FFFF);
+    G3C_MtxMode(&work->gxdlInfo, GX_MTXMODE_TEXTURE);
+
+    MtxFx43 mtx;
+    MTX_Identity43(&mtx);
+    G3C_LoadMtx43(&work->gxdlInfo, &mtx);
+
+    G3C_MtxMode(&work->gxdlInfo, GX_MTXMODE_POSITION);
+    G3C_Begin(&work->gxdlInfo, GX_BEGIN_QUAD_STRIP);
+    G3C_Color(&work->gxdlInfo, GX_RGB(31, 31, 31));
+
+    s32 i;
+    for (i = 0; i < 4; i++)
+    {
+        G3C_TexCoord(&work->gxdlInfo, TruckLavaTexCoords[i][0], TruckLavaTexCoords[i][1]);
+        G3C_Vtx(&work->gxdlInfo, TruckLavaVertices[i].x >> 9, TruckLavaVertices[i].y >> 9, TruckLavaVertices[i].z >> 9);
+    }
+
+    G3C_End(&work->gxdlInfo);
+    G3_EndMakeDL(&work->gxdlInfo);
+    DC_FlushRange(work->drawData, TRUCK_LAVA_DL_SIZE);
+
+    SetTaskOutFunc(&work->trackWork.gameWork.objWork, TruckLava3D__Draw_2170B24);
+
+    work->trackWork.gameWork.colliders[1].parent = &work->trackWork.gameWork.objWork;
+    ObjRect__SetBox3D(&work->trackWork.gameWork.colliders[1].rect, -24, -64, -70, 24, 0, 70);
+    if (mapObject->left != 0)
+        ObjRect__SetAttackStat(&work->trackWork.gameWork.colliders[1], 4, 0x40);
+    ObjRect__SetDefenceStat(&work->trackWork.gameWork.colliders[1], 0xFFFF, 0xFF);
+    work->trackWork.gameWork.colliders[1].flag |= OBS_RECT_WORK_FLAG_USE_ONENTER_BEHAVIOR;
+
+    return work;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, lr}
@@ -2278,10 +3131,17 @@ _02170A94:
 #endif
 }
 
+// Releases the lava's palette animation, display list and video memory.
 NONMATCH_FUNC void TruckLava3D__Destructor(Task *task)
 {
 #ifdef NON_MATCHING
+    Truck3DLava *work = TaskGetWork(task, Truck3DLava);
 
+    ReleasePaletteAnimator(&work->aniPalette);
+    HeapFree(HEAP_SYSTEM, work->drawData);
+    VRAMSystem__FreeTexture(work->vramTexture);
+    VRAMSystem__FreePalette(work->vramPalette);
+    GameObject__Destructor(task);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -2304,10 +3164,41 @@ NONMATCH_FUNC void TruckLava3D__Destructor(Task *task)
 #endif
 }
 
+// Draws the lava quad under the truck's camera, turned with the track.
 NONMATCH_FUNC void TruckLava3D__Draw_2170B24(void)
 {
 #ifdef NON_MATCHING
+    Truck3DLava *work = TaskGetWorkCurrent(Truck3DLava);
+    StageTask *parent = work->trackWork.gameWork.objWork.parentObj;
 
+    if (parent == NULL || (parent->flag & (STAGE_TASK_FLAG_DESTROYED | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME)) != 0)
+        return;
+
+    AnimatePalette(&work->aniPalette);
+    if (CheckPaletteAnimationIsValid(&work->aniPalette))
+        DrawAnimatedPalette(&work->aniPalette);
+
+    VecFx32 scale = TruckLavaScale;
+
+    fx32 camX;
+    fx32 camY;
+    Truck__GetCamera(&camX, &camY);
+
+    FXMatrix33 rotation;
+    u16 angle = -work->trackWork.gameWork.objWork.dir.y;
+    MTX_RotY33(rotation.nnMtx, SinFX(angle), CosFX(angle));
+
+    VecFx32 translation;
+    translation.x = work->trackWork.gameWork.objWork.position.x - camX;
+    translation.y = -(work->trackWork.gameWork.objWork.position.y - camY);
+    translation.z = work->trackWork.gameWork.objWork.position.z;
+
+    NNS_G3dGlbSetBaseScale(&scale);
+    NNS_G3dGlbSetBaseRot(rotation.nnMtx);
+    NNS_G3dGlbSetBaseTrans(&translation);
+    NNS_G3dGeMtxMode(GX_MTXMODE_POSITION);
+    NNS_G3dGlbFlushP();
+    NNS_G3dGeSendDL(work->drawData, G3_GetDLSize(&work->gxdlInfo));
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2407,10 +3298,30 @@ _02170BB4:
 #endif
 }
 
+// Releases everything the truck loaded.
 NONMATCH_FUNC void Truck__Destructor(Task *task)
 {
 #ifdef NON_MATCHING
+    Truck *work = TaskGetWork(task, Truck);
 
+    work->gameWork.collisionObject.work.parent    = NULL;
+    work->gameWork.collisionObject.work.diff_data = NULL;
+    HeapFree(HEAP_SYSTEM, work->cmdList);
+
+    s32 i;
+    for (i = 0; i < TRUCK_TRACK_MODELS; i++)
+    {
+        AnimatorMDL__Release(&work->aniTruckTrack[i]);
+    }
+
+    AnimatorSprite3D__Release(&work->aniRing);
+    AnimatorSprite3D__Release(&work->aniRingSparkle);
+    AnimatorSprite3D__Release(&work->aniCandle1);
+    work->aniCandle2.animatorSprite.vramPalette = NULL; // shared with the first candle, freed there
+    AnimatorSprite3D__Release(&work->aniCandle2);
+    ReleasePaletteAnimator(&work->palCandle);
+    NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+    GameObject__Destructor(task);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, lr}
@@ -2461,10 +3372,25 @@ _02170CCC:
 #endif
 }
 
+// The empty truck rolls to a stop, with its rolling sound while it moves.
 NONMATCH_FUNC void Truck__State_2170D44(Truck *work)
 {
 #ifdef NON_MATCHING
+    if ((work->gameWork.flags & TRUCK_FLAG_ROLL_SOUND) == 0 && (work->gameWork.objWork.move.x != 0 || work->gameWork.objWork.move.y != 0))
+    {
+        work->gameWork.flags |= TRUCK_FLAG_ROLL_SOUND;
+        PlayHandleStageSfx(work->gameWork.objWork.sequencePlayerPtr, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_TRUCK_START);
+    }
+    else if ((work->gameWork.flags & TRUCK_FLAG_ROLL_SOUND) != 0 && work->gameWork.objWork.move.x == 0 && work->gameWork.objWork.move.y == 0)
+    {
+        work->gameWork.flags &= ~TRUCK_FLAG_ROLL_SOUND;
+        NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+    }
 
+    work->gameWork.objWork.groundVel  = ObjSpdDownSet(work->gameWork.objWork.groundVel, FLOAT_TO_FX32(0.03125));
+    work->gameWork.objWork.velocity.x = ObjSpdDownSet(work->gameWork.objWork.velocity.x, FLOAT_TO_FX32(0.03125));
+    if (work->gameWork.objWork.flow.x < 0)
+        work->gameWork.objWork.flow.x = 0;
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2525,10 +3451,40 @@ _02170DD8:
 #endif
 }
 
+// The truck rides the rails with the player in it: it leaves them over a gap, or jumps when A or B is pressed.
 NONMATCH_FUNC void Truck__State_2170E10(Truck *work)
 {
 #ifdef NON_MATCHING
+    Truck__Func_21711D8(work);
 
+    if ((work->gameWork.objWork.moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR) == 0)
+    {
+        work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_IS_FALLING | STAGE_TASK_MOVE_FLAG_DISABLE_SLOPE_ANGLES;
+        SetTaskState(&work->gameWork.objWork, Truck__State_2171064);
+        work->gameWork.objWork.velocity.x = MultiplyFX(work->gameWork.objWork.groundVel, CosFX(work->gameWork.objWork.dir.z));
+        work->gameWork.objWork.velocity.y = MultiplyFX(work->gameWork.objWork.groundVel, SinFX(work->gameWork.objWork.dir.z));
+        work->gameWork.flags |= TRUCK_FLAG_NO_AIR_JUMP;
+        NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+        return;
+    }
+
+    Player *player = (Player *)work->gameWork.parent;
+    if (player == NULL || player->gimmickObj != &work->gameWork || (player->playerFlag & PLAYER_FLAG_DEATH) != 0)
+        return;
+
+    if ((player->inputKeyPress & (PAD_BUTTON_A | PAD_BUTTON_B)) == 0)
+        return;
+
+    work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_IS_FALLING | STAGE_TASK_MOVE_FLAG_DISABLE_SLOPE_ANGLES;
+    SetTaskState(&work->gameWork.objWork, Truck__State_2171064);
+    work->gameWork.objWork.velocity.x = MultiplyFX(work->gameWork.objWork.groundVel, CosFX(work->gameWork.objWork.dir.z));
+    work->gameWork.objWork.velocity.y = MultiplyFX(work->gameWork.objWork.groundVel, SinFX(work->gameWork.objWork.dir.z));
+    work->gameWork.objWork.velocity.x += MultiplyFX(SinFX(work->gameWork.objWork.dir.z), FLOAT_TO_FX32(4.0));
+    work->gameWork.objWork.velocity.y += MultiplyFX(CosFX(work->gameWork.objWork.dir.z), -FLOAT_TO_FX32(4.0));
+    work->gameWork.flags &= ~TRUCK_FLAG_NO_AIR_JUMP;
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], 2, 0x40);
+    NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_JUMP);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -2684,10 +3640,38 @@ _02170EC4:
 #endif
 }
 
+// The truck is in the air: it levels out, and lands back on the rails.
 NONMATCH_FUNC void Truck__State_2171064(Truck *work)
 {
 #ifdef NON_MATCHING
+    Truck__Func_21711D8(work);
 
+    work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, FLOAT_DEG_TO_IDX(0.0), FLOAT_DEG_TO_IDX(2.8125));
+
+    Player *player = (Player *)work->gameWork.parent;
+    if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0 && (work->gameWork.flags & TRUCK_FLAG_NO_AIR_JUMP) == 0
+        && (player->inputKeyPress & (PAD_BUTTON_A | PAD_BUTTON_B)) != 0)
+    {
+        if (work->gameWork.objWork.velocity.y < -FLOAT_TO_FX32(0.25))
+            work->gameWork.objWork.velocity.y = -FLOAT_TO_FX32(0.015625);
+    }
+
+    if (work->gameWork.objWork.velocity.y > 0)
+        work->gameWork.flags |= TRUCK_FLAG_NO_AIR_JUMP;
+
+    if ((work->gameWork.objWork.moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR) == 0)
+        return;
+
+    work->gameWork.objWork.moveFlag &= ~(STAGE_TASK_MOVE_FLAG_IS_FALLING | STAGE_TASK_MOVE_FLAG_DISABLE_SLOPE_ANGLES);
+    SetTaskState(&work->gameWork.objWork, Truck__State_2170E10);
+    if (MATH_ABS(work->gameWork.objWork.groundVel) < MATH_ABS(work->gameWork.objWork.velocity.x))
+        work->gameWork.objWork.groundVel = work->gameWork.objWork.velocity.x;
+    work->gameWork.objWork.groundVel += MultiplyFX(MATH_ABS(work->gameWork.objWork.velocity.x), SinFX(work->gameWork.objWork.dir.z));
+    work->gameWork.objWork.velocity.x = 0;
+    work->gameWork.objWork.velocity.y = 0;
+    ObjRect__SetAttackStat(&work->gameWork.colliders[0], 0, 0);
+    work->gameWork.colliders[0].flag &= ~OBS_RECT_WORK_FLAG_ENABLED;
+    PlayHandleStageSfx(work->gameWork.objWork.sequencePlayerPtr, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_TRUCK_RUN);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2786,10 +3770,28 @@ _021710E0:
 #endif
 }
 
+// The truck's speed: it loses a little each frame and is pushed back up, never settling under the cruise speed.
 NONMATCH_FUNC void Truck__Func_21711D8(Truck *work)
 {
 #ifdef NON_MATCHING
+    fx32 groundVel = work->gameWork.objWork.groundVel;
+    fx32 velocity  = work->gameWork.objWork.velocity.x;
 
+    work->gameWork.objWork.groundVel  = ObjSpdDownSet(work->gameWork.objWork.groundVel, FLOAT_TO_FX32(0.015625));
+    work->gameWork.objWork.velocity.x = ObjSpdDownSet(work->gameWork.objWork.velocity.x, FLOAT_TO_FX32(0.015625));
+
+    if (groundVel < TRUCK_CRUISE_SPEED)
+        work->gameWork.objWork.groundVel = ObjSpdUpSet(work->gameWork.objWork.groundVel, FLOAT_TO_FX32(0.5), TRUCK_TOP_SPEED);
+    if (groundVel > TRUCK_CRUISE_SPEED && work->gameWork.objWork.groundVel < TRUCK_CRUISE_SPEED)
+        work->gameWork.objWork.groundVel = TRUCK_CRUISE_SPEED;
+
+    if ((work->gameWork.objWork.moveFlag & STAGE_TASK_MOVE_FLAG_IS_FALLING) == 0)
+        return;
+
+    if (velocity < TRUCK_CRUISE_SPEED)
+        work->gameWork.objWork.velocity.x = ObjSpdUpSet(work->gameWork.objWork.velocity.x, FLOAT_TO_FX32(0.5), TRUCK_TOP_SPEED);
+    if (velocity > TRUCK_CRUISE_SPEED && work->gameWork.objWork.velocity.x < TRUCK_CRUISE_SPEED)
+        work->gameWork.objWork.velocity.x = TRUCK_CRUISE_SPEED;
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, lr}
@@ -2842,10 +3844,13 @@ _02171264:
 #endif
 }
 
+// The crashed truck tips over and is gone.
 NONMATCH_FUNC void Truck__State_2171280(Truck *work)
 {
 #ifdef NON_MATCHING
-
+    work->gameWork.objWork.dir.z += FLOAT_DEG_TO_IDX(11.25);
+    if (work->gameWork.objWork.dir.z >= FLOAT_DEG_TO_IDX(45.0))
+        work->gameWork.objWork.flag |= STAGE_TASK_FLAG_DESTROYED;
 #else
 // clang-format off
 	ldrh r1, [r0, #0x34]
@@ -2862,10 +3867,28 @@ NONMATCH_FUNC void Truck__State_2171280(Truck *work)
 #endif
 }
 
+// The truck hits a barrier: it stops and the player is thrown out, one way or the other.
 NONMATCH_FUNC void Truck__OnDefend_21712A4(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Truck *truck     = (Truck *)rect2->parent;
+    StageTask *other = rect1->parent;
 
+    if (truck == NULL || other == NULL)
+        return;
+
+    if (other->objType != STAGE_OBJ_TYPE_OBJECT || ((GameObjectTask *)other)->mapObject->id != MAPOBJECT_174)
+        return;
+
+    truck->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT | STAGE_TASK_MOVE_FLAG_DISABLE_COLLIDE_EVENT;
+
+    Player *player = (Player *)truck->gameWork.parent;
+    if (player != NULL && player->gimmickObj == &truck->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+        Player__Action_TruckLaunch(player, &truck->gameWork, (((GameObjectTask *)other)->mapObject->flags & 1) != 0 ? 0 : 1);
+
+    SetTaskState(&truck->gameWork.objWork, Truck__State_2171280);
+    NNS_SndPlayerStopSeq(truck->gameWork.objWork.sequencePlayerPtr, 0);
+    PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_TRUCK_COLLISION);
 #else
 // clang-format off
 	stmdb sp!, {r4, lr}
@@ -2922,10 +3945,126 @@ _0217132C:
 #endif
 }
 
+// The way into the 3D tunnel: the truck flies off the rails, stops in the air, turns away from the screen into the
+// depth while the fog comes up, drops onto the 3D track and sets off.
 NONMATCH_FUNC void Truck__State_2171368(Truck *work)
 {
 #ifdef NON_MATCHING
+    switch (work->gameWork.objWork.userWork)
+    {
+        case 0:
+            if ((work->gameWork.objWork.moveFlag & STAGE_TASK_MOVE_FLAG_TOUCHING_FLOOR) != 0)
+                return;
 
+            work->gameWork.objWork.userWork++;
+            work->gameWork.objWork.moveFlag &= ~STAGE_TASK_MOVE_FLAG_HAS_GRAVITY;
+            work->gameWork.objWork.velocity.y = 0;
+            if (MATH_ABS(work->gameWork.objWork.groundVel) > MATH_ABS(work->gameWork.objWork.velocity.x))
+                work->gameWork.objWork.velocity.x = work->gameWork.objWork.groundVel;
+            work->gameWork.objWork.groundVel = 0;
+            work->gameWork.objWork.userTimer = work->gameWork.objWork.velocity.x;
+            {
+                fx32 frames                           = FX_Div(FLOAT_TO_FX32(192.0), work->gameWork.objWork.velocity.x);
+                work->gameWork.objWork.acceleration.x = -FX_Div(work->gameWork.objWork.velocity.x, frames);
+            }
+            work->gameWork.objWork.velocity.x += work->gameWork.objWork.acceleration.x;
+            NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+            break;
+
+        case 1:
+            if ((work->gameWork.objWork.userTimer >= 0 && work->gameWork.objWork.velocity.x <= 0)
+                || (work->gameWork.objWork.userTimer < 0 && work->gameWork.objWork.velocity.x >= 0))
+            {
+                work->gameWork.objWork.userWork++;
+                work->gameWork.objWork.velocity.x     = 0;
+                work->gameWork.objWork.acceleration.x = 0;
+                work->gameWork.objWork.userTimer      = 30;
+            }
+            break;
+
+        case 2:
+            if (--work->gameWork.objWork.userTimer == 0)
+            {
+                work->gameWork.objWork.userWork++;
+                work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_HAS_GRAVITY;
+
+                Player *player = (Player *)work->gameWork.parent;
+                if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+                    Player__Func_2021A84(player, &work->gameWork);
+
+                work->gameWork.objWork.displayFlag &= ~DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+                work->gameWork.objWork.userTimer = 0;
+            }
+            break;
+
+        case 3:
+            work->gameWork.objWork.userTimer += 0x800;
+            work->gameWork.objWork.position.z += 0xCCC;
+            if (work->gameWork.objWork.position.z >= FLOAT_TO_FX32(48.0))
+                work->gameWork.objWork.position.z = FLOAT_TO_FX32(48.0);
+
+            if (work->gameWork.objWork.userTimer >= FLOAT_TO_FX32(44.0))
+            {
+                work->gameWork.objWork.userWork++;
+                work->gameWork.objWork.userTimer = FLOAT_TO_FX32(44.0);
+
+                G3X_SetFog(TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x1000, 0x400);
+                G3X_SetFogColor(GX_RGB(0, 0, 0), 31);
+
+                u32 fogTable[8];
+                u8 *density = (u8 *)fogTable;
+                s32 i;
+                for (i = 0; i < 8; i++)
+                {
+                    density[4 * i + 0] = 16 * i;
+                    density[4 * i + 1] = 16 * i + 4;
+                    density[4 * i + 2] = 16 * i + 8;
+                    density[4 * i + 3] = 16 * i + 12;
+                }
+                density[31] = 127;
+                G3X_SetFogTable(fogTable);
+            }
+
+            work->gameWork.objWork.dir.y = work->gameWork.objWork.userTimer;
+            break;
+
+        case 4:
+            if (work->gameWork.objWork.ppOut == NULL && work->trackHeight != TRUCK_HEIGHT_NONE)
+            {
+                work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_USE_DEFAULT_DRAW;
+                SetTaskOutFunc(&work->gameWork.objWork, Truck__Draw_21724F4);
+                work->trackPosition.y  = work->trackHeight;
+                work->trackPosition.z  = 0;
+                work->trackPosition.x  = 0;
+                work->cameraPosition.x = work->gameWork.objWork.position.x;
+                work->cameraPosition.y = work->trackHeight;
+                work->cameraPosition.z = 0;
+            }
+
+            if (work->gameWork.objWork.position.y >= work->trackHeight - TRUCK_TRACK_DEPTH)
+            {
+                work->gameWork.objWork.userWork++;
+                work->gameWork.objWork.position.y = work->trackHeight - TRUCK_TRACK_DEPTH;
+                work->gameWork.objWork.moveFlag &= ~STAGE_TASK_MOVE_FLAG_HAS_GRAVITY;
+                work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT;
+                work->gameWork.objWork.velocity.y = 0;
+                ShakeScreen(SCREENSHAKE_MEDIUM_MIDDLE);
+                work->gameWork.objWork.userTimer = 8;
+
+                Player *player = (Player *)work->gameWork.parent;
+                if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+                    Player__Func_2021AE8(player, &work->gameWork);
+            }
+            break;
+
+        case 5:
+            if (--work->gameWork.objWork.userTimer <= 0)
+            {
+                SetTaskState(&work->gameWork.objWork, Truck__State_2171724);
+                PlayHandleStageSfx(work->gameWork.objWork.sequencePlayerPtr, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_INDY_RUN);
+            }
+            break;
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, lr}
@@ -3183,10 +4322,245 @@ _02171710:
 #endif
 }
 
+// The run through the 3D tunnel. The truck gathers speed, the player leans left or right to choose the way out of the
+// next part and can jump, and as each part is left behind it is freed and the parts ahead are filled.
 NONMATCH_FUNC void Truck__State_2171724(Truck *work)
 {
 #ifdef NON_MATCHING
+    if (work->speed3D < FLOAT_TO_FX32(0.625))
+    {
+        work->speed3D += FLOAT_TO_FX32(0.0078125);
+        if (work->speed3D >= FLOAT_TO_FX32(0.625))
+            work->speed3D = FLOAT_TO_FX32(0.625);
+    }
 
+    work->gameWork.objWork.prevPosition = work->gameWork.objWork.position;
+    work->gameWork.objWork.position.x += work->speed3D;
+
+    if ((work->gameWork.flags & TRUCK_FLAG_JUMPING_3D) != 0)
+    {
+        Truck__Fall3D(work);
+    }
+    else
+    {
+        Player *player = (Player *)work->gameWork.parent;
+        if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0
+            && (player->inputKeyPress & (PAD_BUTTON_A | PAD_BUTTON_B)) != 0)
+        {
+            work->gameWork.flags |= TRUCK_FLAG_JUMPING_3D;
+            work->gameWork.objWork.velocity.y = -FLOAT_TO_FX32(4.0);
+            NNS_SndPlayerSetVolume(work->gameWork.objWork.sequencePlayerPtr, 0);
+            PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_JUMP);
+        }
+    }
+
+    work->gameWork.objWork.move.x = work->gameWork.objWork.position.x - work->gameWork.objWork.prevPosition.x;
+    work->gameWork.objWork.move.y = work->gameWork.objWork.position.y - work->gameWork.objWork.prevPosition.y;
+    work->gameWork.objWork.move.z = work->gameWork.objWork.position.z - work->gameWork.objWork.prevPosition.z;
+
+    work->trackProgress += MultiplyFX(work->speed3D, 0x9600);
+    work->cameraPosition.x = work->gameWork.objWork.position.x;
+
+    if (work->trackProgress > TRUCK_PART_LENGTH && ((work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1)) != work->nextTrackSlot)
+    {
+        work->trackProgress -= TRUCK_PART_LENGTH;
+
+        Truck3DTrack *oldPart = &work->trackList[work->currentTrackSlot];
+        oldPart->trackFlags   = 0;
+        Truck__Func_216FB6C(oldPart);
+        work->currentTrackSlot = (work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1);
+
+        Truck3DTrack *part = &work->trackList[work->currentTrackSlot];
+        if (part->objectType[0] >= 3 && part->objectType[0] <= 5)
+            PlayStageSfx(SND_ZONE_SEQARC_GAME_SE_SEQ_SE_INDY_DIV);
+
+        if (part->exitLane == TRUCK_LANE_NONE)
+        {
+            part->exitLane                                                              = 1;
+            work->trackList[(work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1)].entryLane = 1;
+        }
+
+        work->trackPosition = part->position[oldPart->exitLane];
+        work->trackDir      = part->dir[oldPart->exitLane];
+        work->targetDir     = work->trackDir;
+        part->trackFlags &= (u8)(1 << oldPart->exitLane);
+        Truck__Func_216FB6C(part);
+
+        if (work->endTrackSlot == work->currentTrackSlot)
+        {
+            SetTaskState(&work->gameWork.objWork, Truck__State_2171F98);
+            work->speed3D                   = 0;
+            work->gameWork.objWork.userWork = 0;
+
+            Player *player = (Player *)work->gameWork.parent;
+            if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+            {
+                player->gimmickFlag |= PLAYER_GIMMICK_CAM_FOCUS_GIMMICK_Y;
+                ((Player *)work->gameWork.parent)->gimmickCamOffsetY = 64;
+            }
+        }
+    }
+
+    Truck3DTrack *part = &work->trackList[work->currentTrackSlot];
+    if (part->exitLane == 1)
+    {
+        work->cameraOffset.x = 0;
+        work->cameraOffset.z = work->trackProgress;
+    }
+    else
+    {
+        u16 turn   = FX_Div(work->trackProgress, TRUCK_PART_LENGTH) << 2;
+        fx32 radius = -TRUCK_CURVE_RADIUS;
+        if (part->exitLane == 2)
+        {
+            turn   = -turn;
+            radius = TRUCK_CURVE_RADIUS;
+        }
+
+        work->targetDir.y = work->trackDir.y + turn;
+
+        u16 heading = work->trackDir.y;
+        u16 side    = heading - FLOAT_DEG_TO_IDX(90.0);
+        fx32 x      = work->trackPosition.x + MultiplyFX(radius, SinFX(side));
+        fx32 z      = work->trackPosition.z + MultiplyFX(radius, CosFX(side));
+
+        switch (heading)
+        {
+            case FLOAT_DEG_TO_IDX(180.0):
+                work->cameraOffset.x = x - work->trackPosition.x;
+                work->cameraOffset.z = z - work->trackPosition.z;
+                break;
+
+            case FLOAT_DEG_TO_IDX(270.0):
+                work->cameraOffset.x = -(z - work->trackPosition.z);
+                work->cameraOffset.z = x - work->trackPosition.x;
+                break;
+
+            case FLOAT_DEG_TO_IDX(0.0):
+                work->cameraOffset.x = -(x - work->trackPosition.x);
+                work->cameraOffset.z = -(z - work->trackPosition.z);
+                break;
+
+            default:
+                work->cameraOffset.x = z - work->trackPosition.z;
+                work->cameraOffset.z = -(x - work->trackPosition.x);
+                break;
+        }
+    }
+
+    s16 next = (work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1);
+    if (next != work->nextTrackSlot)
+    {
+        Truck3DTrack *nextPart = &work->trackList[next];
+        if (nextPart->exitLane == TRUCK_LANE_NONE)
+        {
+            u8 type = nextPart->objectType[0];
+            if (type >= 3)
+            {
+                // a fork: the way out is the one the player leans to
+                if (work->trackProgress >= FLOAT_TO_FX32(150.0))
+                {
+                    u16 keys = ((Player *)work->gameWork.parent)->inputKeyDown;
+                    if ((keys & PAD_KEY_LEFT) != 0)
+                    {
+                        switch (type)
+                        {
+                            case 2:
+                            case 4:
+                            case 5:
+                                nextPart->exitLane = 0;
+                                break;
+                        }
+                    }
+                    else if ((keys & PAD_KEY_RIGHT) != 0)
+                    {
+                        switch (type)
+                        {
+                            case 1:
+                            case 3:
+                            case 5:
+                                nextPart->exitLane = 2;
+                                break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                switch (type)
+                {
+                    case 0:
+                        nextPart->exitLane = 1;
+                        break;
+
+                    case 1:
+                        nextPart->exitLane = 2;
+                        break;
+
+                    case 2:
+                        nextPart->exitLane = 0;
+                        break;
+                }
+            }
+
+            s32 after = (next + 1) & (TRUCK_TRACK_PARTS - 1);
+            if (after != work->nextTrackSlot && work->trackList[after].trackFlags == 0)
+            {
+                Truck__Func_2173304(&work->trackList[after], nextPart);
+                if (work->endTrackSlot != TRUCK_SLOT_NONE && after == work->endTrackSlot + 1)
+                {
+                    work->trackList[after].candles[0].rowFlags &= ~0xC;
+                    work->trackList[after].candles[1].rowFlags &= ~0xC;
+                    work->trackList[after].candles[2].rowFlags &= ~0xC;
+                }
+                Truck__Func_216F760(work, &work->trackList[after]);
+            }
+
+            if (nextPart->exitLane != TRUCK_LANE_NONE && after != work->nextTrackSlot)
+                work->trackList[after].entryLane = nextPart->exitLane;
+        }
+    }
+
+    // the truck sways towards the way out it takes, or towards the one the player leans to
+    Player *player = (Player *)work->gameWork.parent;
+    if ((work->gameWork.flags & TRUCK_FLAG_JUMPING_3D) != 0 || player == NULL || player->gimmickObj != &work->gameWork || (player->playerFlag & PLAYER_FLAG_DEATH) != 0)
+    {
+        work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, FLOAT_DEG_TO_IDX(0.0), 0x80);
+    }
+    else if (part->exitLane == 1)
+    {
+        s32 following = (work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1);
+        if (following == work->nextTrackSlot)
+            return;
+
+        s8 lane = work->trackList[following].exitLane;
+        if (lane == 1 || lane == TRUCK_LANE_NONE)
+        {
+            u16 keys = player->inputKeyDown;
+            if ((keys & PAD_KEY_LEFT) != 0)
+                work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0xFA00, 0x40);
+            else if ((keys & PAD_KEY_RIGHT) != 0)
+                work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0x600, 0x40);
+            else
+                work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0, 0x80);
+        }
+        else if (lane == 0)
+        {
+            work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0xFA00, 0x40);
+        }
+        else if (lane == 2)
+        {
+            work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0x600, 0x40);
+        }
+    }
+    else if (part->exitLane == 0)
+    {
+        work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0xF600, 0x80);
+    }
+    else
+    {
+        work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, 0xA00, 0x80);
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -3759,10 +5133,138 @@ _02171F70:
 #endif
 }
 
+// The last part of the 3D tunnel: the truck turns a last corner out of it, towards the screen, and is back on rails.
 NONMATCH_FUNC void Truck__State_2171F98(Truck *work)
 {
 #ifdef NON_MATCHING
+    work->gameWork.objWork.prevPosition = work->gameWork.objWork.position;
+    work->gameWork.objWork.position.x += work->speed3D;
 
+    if ((work->gameWork.flags & TRUCK_FLAG_JUMPING_3D) != 0)
+        Truck__Fall3D(work);
+
+    work->gameWork.objWork.move.x = work->gameWork.objWork.position.x - work->gameWork.objWork.prevPosition.x;
+    work->gameWork.objWork.move.y = work->gameWork.objWork.position.y - work->gameWork.objWork.prevPosition.y;
+    work->gameWork.objWork.move.z = work->gameWork.objWork.position.z - work->gameWork.objWork.prevPosition.z;
+
+    work->trackProgress += 0x5DC0;
+
+    switch (work->gameWork.objWork.userWork)
+    {
+        case 0:
+            if (work->gameWork.objWork.position.z != 0)
+            {
+                work->gameWork.objWork.position.z += -0xCCC;
+                if (work->gameWork.objWork.position.z <= 0)
+                    work->gameWork.objWork.position.z = 0;
+            }
+            work->gameWork.objWork.dir.z = ObjRoopMove16(work->gameWork.objWork.dir.z, FLOAT_DEG_TO_IDX(0.0), 0x100);
+
+            if (work->trackProgress > TRUCK_PART_LENGTH)
+            {
+                work->trackProgress -= TRUCK_PART_LENGTH;
+
+                Truck3DTrack *nextPart = &work->trackList[(work->currentTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1)];
+                work->trackPosition    = nextPart->position[work->trackList[work->currentTrackSlot].exitLane];
+                work->speed3D          = 0x5DC0;
+                work->gameWork.objWork.dir.y = 1;
+                work->gameWork.objWork.userWork++;
+                work->cameraOffset.x = -work->trackProgress;
+                work->cameraOffset.z = 0;
+            }
+            else
+            {
+                u16 turn                     = FX_Div(work->trackProgress, TRUCK_PART_LENGTH) << 2;
+                work->gameWork.objWork.dir.y = turn + FLOAT_DEG_TO_IDX(270.0);
+
+                u16 back = -turn;
+                u16 side = work->trackDir.y + back - FLOAT_DEG_TO_IDX(90.0);
+                fx32 x   = MultiplyFX(SinFX(side), TRUCK_CURVE_RADIUS);
+                fx32 z   = MultiplyFX(CosFX(side), TRUCK_CURVE_RADIUS);
+
+                switch (work->trackDir.y)
+                {
+                    case FLOAT_DEG_TO_IDX(180.0):
+                        work->cameraOffset.x = x;
+                        work->cameraOffset.z = z;
+                        break;
+
+                    case FLOAT_DEG_TO_IDX(270.0):
+                        work->cameraOffset.x = -z;
+                        work->cameraOffset.z = x;
+                        break;
+
+                    case FLOAT_DEG_TO_IDX(0.0):
+                        work->cameraOffset.x = -x;
+                        work->cameraOffset.z = -z;
+                        break;
+
+                    default:
+                        work->cameraOffset.x = z;
+                        work->cameraOffset.z = -x;
+                        break;
+                }
+
+                u16 around             = (u16)(-back) & 0x3FFF;
+                work->cameraPosition.x = MultiplyFX(SinFX(around), TRUCK_CURVE_RADIUS);
+                fx32 depth             = MultiplyFX(CosFX(around), TRUCK_CURVE_RADIUS);
+                work->cameraPosition.x = work->gameWork.objWork.position.x - (work->cameraPosition.x * 2 + (work->cameraPosition.x >> 2));
+                work->cameraPosition.z = -(depth - TRUCK_CURVE_RADIUS);
+            }
+            break;
+
+        case 1: {
+            work->cameraOffset.x = -work->trackProgress;
+            work->cameraOffset.z = 0;
+
+            Player *player = (Player *)work->gameWork.parent;
+            if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+            {
+                if (player->gimmickCamOffsetY > 0)
+                    player->gimmickCamOffsetY -= 2;
+
+                if (((Player *)work->gameWork.parent)->gimmickCamOffsetY <= 0)
+                {
+                    ((Player *)work->gameWork.parent)->gimmickCamOffsetY = 0;
+                    ((Player *)work->gameWork.parent)->gimmickFlag &= ~PLAYER_GIMMICK_CAM_FOCUS_GIMMICK_Y;
+                }
+            }
+
+            if (work->gameWork.objWork.position.z != 0)
+            {
+                work->gameWork.objWork.position.z += -0xCCC;
+                if (work->gameWork.objWork.position.z <= 0)
+                {
+                    work->gameWork.objWork.position.z = 0;
+
+                    player = (Player *)work->gameWork.parent;
+                    if (player != NULL && player->gimmickObj == &work->gameWork && (player->playerFlag & PLAYER_FLAG_DEATH) == 0)
+                        player->objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+
+                    work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+                }
+            }
+
+            if (work->trackProgress > FLOAT_TO_FX32(428.0))
+            {
+                work->gameWork.objWork.flag |= STAGE_TASK_FLAG_ON_PLANE_B;
+                work->gameWork.flags &= ~TRUCK_FLAG_IN_3D;
+                work->gameWork.objWork.moveFlag |= STAGE_TASK_MOVE_FLAG_HAS_GRAVITY;
+                work->gameWork.objWork.moveFlag &= ~STAGE_TASK_MOVE_FLAG_DISABLE_MOVE_EVENT;
+                work->gameWork.objWork.groundVel  = work->speed3D;
+                work->gameWork.objWork.velocity.y = 0;
+                work->gameWork.objWork.dir.y      = 0;
+                work->gameWork.objWork.displayFlag &= ~DISPLAY_FLAG_USE_DEFAULT_DRAW;
+                SetTaskOutFunc(&work->gameWork.objWork, NULL);
+                work->gameWork.objWork.displayFlag |= DISPLAY_FLAG_ROTATE_CAMERA_DIR;
+                SetTaskState(&work->gameWork.objWork, Truck__State_2170E10);
+                Player__Func_2021B44((Player *)work->gameWork.parent, &work->gameWork);
+                NNS_SndPlayerStopSeq(work->gameWork.objWork.sequencePlayerPtr, 0);
+                PlayHandleStageSfx(work->gameWork.objWork.sequencePlayerPtr, SND_ZONE_SEQARC_GAME_SE_SEQ_SE_TRUCK_RUN);
+            }
+            break;
+        }
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, lr}
@@ -4118,10 +5620,170 @@ _02172420:
 #endif
 }
 
+// Draws the 3D tunnel: each part of the track kept, what stands on it and its candles, all moved and turned around the
+// truck; then the dark tunnel around them.
 NONMATCH_FUNC void Truck__Draw_21724F4(void)
 {
 #ifdef NON_MATCHING
+    Truck *work = TaskGetWorkCurrent(Truck);
 
+    VecU16 dir = { 0, 0, 0 };
+
+    StageDisplayFlags displayFlag = DISPLAY_FLAG_DISABLE_ROTATION | DISPLAY_FLAG_DISABLE_POSITION | DISPLAY_FLAG_DISABLE_SCALE;
+
+    fx32 camX;
+    fx32 camY;
+    Truck__GetCamera(&camX, &camY);
+
+    s32 slot           = work->currentTrackSlot;
+    Truck3DTrack *part = &work->trackList[slot];
+
+    fx32 originX;
+    fx32 originZ;
+    if ((work->targetDir.y & 0x3FFF) != 0 || work->gameWork.objWork.state == (StageTaskState)Truck__State_2171F98)
+    {
+        fx32 radius = part->exitLane == 2 ? TRUCK_CURVE_RADIUS : -TRUCK_CURVE_RADIUS;
+        u16 side    = work->trackDir.y - FLOAT_DEG_TO_IDX(90.0);
+
+        originX = work->trackPosition.x + MultiplyFX(radius, SinFX(side));
+        originZ = work->trackPosition.z + MultiplyFX(radius, CosFX(side));
+    }
+    else
+    {
+        originX = work->trackPosition.x;
+        originZ = work->trackPosition.z;
+    }
+
+    MtxFx43 mtxView;
+    MtxFx43 mtxStep;
+
+    while (part->trackFlags != 0)
+    {
+        s32 lane;
+        for (lane = 0; lane < TRUCK_TRACK_LANES; lane++)
+        {
+            if ((part->trackFlags & (1 << lane)) == 0)
+                continue;
+
+            VecFx32 position;
+            position.x = work->gameWork.objWork.position.x;
+            position.y = part->position[lane].y;
+            position.z = work->gameWork.objWork.position.z;
+
+            AnimatorMDL *model = &work->aniTruckTrack[part->objectType[0]];
+            dir.y              = work->targetDir.y - FLOAT_DEG_TO_IDX(180.0);
+
+            Truck__MakeViewMtx(work, &mtxView, &mtxStep, part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0), -dir.y, part->position[lane].x - originX,
+                               part->position[lane].z - originZ);
+
+            MI_Copy36B(&mtxView, &model->work.rotation);
+            model->work.translation.x = position.x - camX;
+            model->work.translation.y = -(position.y - camY);
+            model->work.translation.z = position.z;
+            model->work.translation.x += FX32_FROM_WHOLE(g_obj.offset.x);
+            model->work.translation.y += FX32_FROM_WHOLE(g_obj.offset.y);
+            model->work.translation.x += mtxView.m[3][0];
+            model->work.translation.y -= mtxView.m[3][1];
+            model->work.translation.z += mtxView.m[3][2];
+            StageTask__Draw3DEx(&work->aniTruckTrack[part->objectType[0]].work, &position, &dir, NULL, &displayFlag, NULL, NULL, NULL);
+
+            s32 column;
+            for (column = 0; column < TRUCK_TRACK_COLUMNS; column++)
+            {
+                s32 i;
+                for (i = 0; i < TRUCK_COLUMN_OBJECTS; i++)
+                {
+                    Truck3DObject *object = part->objectPtr[lane][column][i];
+                    if (object == NULL || (object->gameWork.objWork.flag & (STAGE_TASK_FLAG_DESTROYED | STAGE_TASK_FLAG_DESTROY_NEXT_FRAME)) != 0)
+                    {
+                        part->objectPtr[lane][column][i] = NULL;
+                        continue;
+                    }
+
+                    Truck__MakeViewMtx(work, &mtxView, &mtxStep, part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0), -dir.y, object->position.x - originX,
+                                       object->position.z - originZ);
+
+                    object->gameWork.objWork.position.x = position.x + mtxView.m[3][0];
+                    object->gameWork.objWork.position.y = object->position.y;
+                    object->gameWork.objWork.position.z = position.z + mtxView.m[3][2];
+                    object->gameWork.objWork.dir.y      = dir.y + (part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0));
+                    if (column == 0)
+                        object->gameWork.objWork.dir.y -= FLOAT_DEG_TO_IDX(90.0);
+                    else if (column == 2)
+                        object->gameWork.objWork.dir.y += FLOAT_DEG_TO_IDX(90.0);
+                }
+            }
+
+            s32 stretch;
+            for (stretch = 0; stretch < TRUCK_CANDLE_STRETCHES; stretch++)
+            {
+                u16 rows = (part->candles[lane].rowFlags >> (stretch * TRUCK_CANDLE_ROWS)) & ((1 << TRUCK_CANDLE_ROWS) - 1);
+                s32 row;
+                for (row = 0; row < TRUCK_CANDLE_ROWS; row++)
+                {
+                    if ((rows & (1 << row)) == 0)
+                        continue;
+
+                    StageDisplayFlags candleFlag = (row == 0 ? DISPLAY_FLAG_FLIP_X : 0) | DISPLAY_FLAG_DISABLE_ROTATION | DISPLAY_FLAG_DISABLE_SCALE;
+
+                    s32 i;
+                    for (i = 0; i < TRUCK_CANDLE_COUNT; i++)
+                    {
+                        VecFx32 *candle = &part->candles[lane].position[0][stretch][row][i];
+                        if (candle->y == 0)
+                            continue;
+
+                        VecFx32 candlePos;
+
+                        Truck__MakeViewMtx(work, &mtxView, &mtxStep, part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0), -dir.y, candle->x - originX, candle->z - originZ);
+                        candlePos.x = position.x + mtxView.m[3][0];
+                        candlePos.y = work->trackHeight + candle->y;
+                        candlePos.z = position.z + mtxView.m[3][2];
+                        StageTask__Draw3DEx(&work->aniCandle1.work, &candlePos, NULL, NULL, &candleFlag, NULL, NULL, NULL);
+
+                        VecFx32 *other = &part->candles[lane].position[1][stretch][row][i];
+
+                        Truck__MakeViewMtx(work, &mtxView, &mtxStep, part->dir[lane].y - FLOAT_DEG_TO_IDX(180.0), -dir.y, other->x - originX, other->z - originZ);
+                        candlePos.x = position.x + mtxView.m[3][0];
+                        candlePos.y = work->trackHeight + other->y;
+                        candlePos.z = position.z + mtxView.m[3][2];
+                        StageTask__Draw3DEx(&work->aniCandle2.work, &candlePos, NULL, NULL, &candleFlag, NULL, NULL, NULL);
+                    }
+                }
+            }
+        }
+
+        if (slot == work->nextTrackSlot)
+            break;
+
+        slot = (slot + 1) & (TRUCK_TRACK_PARTS - 1);
+        part = &work->trackList[slot];
+    }
+
+    VecFx32 baseScale;
+    VecFx32 baseTranslation;
+    FXMatrix33 baseRot;
+
+    baseScale.x = FLOAT_TO_FX32(512.0);
+    baseScale.y = FLOAT_TO_FX32(512.0);
+    baseScale.z = FLOAT_TO_FX32(512.0);
+
+    baseTranslation.x = work->cameraPosition.x - camX;
+    baseTranslation.y = -(work->cameraPosition.y - camY);
+    baseTranslation.z = work->cameraPosition.z;
+
+    MTX_Identity33(baseRot.nnMtx);
+
+    NNS_G3dGlbSetBaseScale(&baseScale);
+    NNS_G3dGlbSetBaseRot(baseRot.nnMtx);
+    NNS_G3dGlbSetBaseTrans(&baseTranslation);
+    NNS_G3dGeMtxMode(GX_MTXMODE_POSITION);
+    NNS_G3dGlbFlushP();
+    NNS_G3dGeSendDL(work->cmdList, G3_GetDLSize(&work->gxInfo));
+
+    AnimatePalette(&work->palCandle);
+    if (CheckPaletteAnimationIsValid(&work->palCandle))
+        DrawAnimatedPalette(&work->palCandle);
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}
@@ -4859,10 +6521,60 @@ _02172F0C:
 #endif
 }
 
+// The truck reaches a trigger: the first one starts the 3D track, one marks where it ends, and the others add a part
+// to it.
 NONMATCH_FUNC void Truck3DTrigger__OnDefend_2173030(OBS_RECT_WORK *rect1, OBS_RECT_WORK *rect2)
 {
 #ifdef NON_MATCHING
+    Truck3DTrigger *trigger = (Truck3DTrigger *)rect2->parent;
+    Player *player          = (Player *)rect1->parent;
 
+    if (trigger == NULL || player == NULL || player->objWork.objType != STAGE_OBJ_TYPE_PLAYER)
+        return;
+
+    Truck *truck = (Truck *)player->gimmickObj;
+    if (truck == NULL)
+        return;
+
+    if (truck->gameWork.objWork.objType != STAGE_OBJ_TYPE_OBJECT || truck->gameWork.mapObject->id != MAPOBJECT_173)
+        return;
+
+    switch (trigger->gameWork.mapObject->id)
+    {
+        case MAPOBJECT_178:
+            truck->trackHeight = trigger->gameWork.objWork.position.y + FLOAT_TO_FX32(384.0);
+            Truck__Func_217322C(truck, 0, 0, 0, 0);
+            Truck__Func_217322C(truck, 0, 0, 0, 0);
+            Truck__Func_217322C(truck, 0, 0, 0, 0);
+
+            truck->trackList[0].entryLane     = 1;
+            truck->trackList[0].position[1].y = truck->trackHeight + TRUCK_TRACK_DEPTH;
+            truck->trackList[0].dir[1].y      = FLOAT_DEG_TO_IDX(180.0);
+            truck->trackList[0].trackFlags    = 1 << 1;
+            Truck__Func_2173304(&truck->trackList[1], &truck->trackList[0]);
+            truck->trackList[0].exitLane  = 1;
+            truck->trackList[1].entryLane = 1;
+            Truck__Func_2173304(&truck->trackList[2], &truck->trackList[1]);
+            truck->trackList[1].exitLane  = 1;
+            truck->trackList[2].entryLane = 1;
+
+            truck->trackProgress = player->objWork.position.x - trigger->gameWork.objWork.position.x;
+            break;
+
+        case MAPOBJECT_179:
+            truck->endTrackSlot = truck->nextTrackSlot;
+            Truck__Func_217322C(truck, 1, 0, 0, 0);
+            Truck__Func_217322C(truck, 0, 0, 0, 0);
+            break;
+
+        default:
+            if (trigger->gameWork.mapObject->id >= MAPOBJECT_183)
+                Truck__Func_217322C(truck, 0, 0, 0, 0);
+            Truck__Func_2173204(truck, trigger->gameWork.mapObject);
+            break;
+    }
+
+    trigger->gameWork.objWork.flag |= STAGE_TASK_FLAG_NO_OBJ_COLLISION;
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, lr}
@@ -4992,10 +6704,11 @@ _021731F0:
 #endif
 }
 
-NONMATCH_FUNC void Truck__Func_2173204(Truck *work)
+// Adds the track part a trigger describes.
+NONMATCH_FUNC void Truck__Func_2173204(Truck *work, MapObject *mapObject)
 {
 #ifdef NON_MATCHING
-
+    Truck__Func_217322C(work, mapObject->id - MAPOBJECT_180, mapObject->left, mapObject->top, mapObject->width);
 #else
 // clang-format off
 	stmdb sp!, {r3, lr}
@@ -5013,10 +6726,37 @@ NONMATCH_FUNC void Truck__Func_2173204(Truck *work)
 #endif
 }
 
-NONMATCH_FUNC void Truck__Func_217322C(Truck *work)
+// Adds a part of the given shape to the end of the track, with what its three columns hold (low nibble: what, high
+// nibble: its parameter). Nothing is added when the list is full.
+NONMATCH_FUNC void Truck__Func_217322C(Truck *work, u8 type, u8 column0, u8 column1, u8 column2)
 {
 #ifdef NON_MATCHING
+    s16 used = work->nextTrackSlot - work->currentTrackSlot;
+    if (used >= 6 || used == -2)
+        return;
 
+    s32 slot            = work->nextTrackSlot;
+    work->nextTrackSlot = (work->nextTrackSlot + 1) & (TRUCK_TRACK_PARTS - 1);
+
+    Truck3DTrack *part  = &work->trackList[slot];
+    part->objectType[0] = type;
+    part->objectType[1] = column0 & 0xF;
+    part->objectType[2] = column1 & 0xF;
+    part->objectType[3] = column2 & 0xF;
+    part->count[0]      = (column0 >> 4) & 0xF;
+    part->count[1]      = (column1 >> 4) & 0xF;
+    part->count[2]      = (column2 >> 4) & 0xF;
+    part->entryLane = part->exitLane = TRUCK_LANE_NONE;
+
+    if (part->objectType[0] >= 6)
+        part->objectType[0] = 0;
+
+    s32 i;
+    for (i = 0; i < TRUCK_TRACK_COLUMNS; i++)
+    {
+        if (part->objectType[1 + i] >= 6)
+            part->objectType[1 + i] = 0;
+    }
 #else
 // clang-format off
 	stmdb sp!, {r4, r5, r6, r7, r8, r9, r10, lr}
@@ -5079,10 +6819,75 @@ _021732E4:
 #endif
 }
 
-NONMATCH_FUNC void Truck__Func_2173304(Truck *work)
+// Lays out a part after the one before it: the ways out its shape has, where each one ends and which way it heads, and
+// the candles along them, with random heights and gaps.
+NONMATCH_FUNC void Truck__Func_2173304(Truck3DTrack *work, Truck3DTrack *previous)
 {
 #ifdef NON_MATCHING
+    u8 laneTable[6];
+    u16 laneAngles[TRUCK_TRACK_LANES];
+    s32 i;
 
+    for (i = 0; i < 6; i++)
+        laneTable[i] = TruckTrackLaneTable[i];
+    for (i = 0; i < TRUCK_TRACK_LANES; i++)
+        laneAngles[i] = TruckLaneAngles[i];
+
+    work->trackFlags = laneTable[previous->objectType[0]];
+
+    for (i = 0; i < TRUCK_TRACK_LANES; i++)
+    {
+        if ((work->trackFlags & (1 << i)) == 0)
+            continue;
+
+        work->position[i] = previous->position[previous->entryLane];
+        work->dir[i]      = previous->dir[previous->entryLane];
+        work->dir[i].y += laneAngles[i];
+
+        u16 angle = previous->dir[previous->entryLane].y;
+        if (laneAngles[i] != 0)
+        {
+            angle += laneAngles[i] < 0x8000 ? FLOAT_DEG_TO_IDX(45.0) : FLOAT_DEG_TO_IDX(315.0);
+            work->position[i].x += MultiplyFX(SinFX(angle), TRUCK_BENT_LENGTH);
+            work->position[i].z += MultiplyFX(CosFX(angle), TRUCK_BENT_LENGTH);
+        }
+        else
+        {
+            work->position[i].x += MultiplyFX(SinFX(angle), TRUCK_STRAIGHT_LENGTH);
+            work->position[i].z += MultiplyFX(CosFX(angle), TRUCK_STRAIGHT_LENGTH);
+        }
+
+        u8 lanes   = laneTable[work->objectType[0]];
+        s32 count2 = (lanes & 2) != 0 ? 1 : TRUCK_CANDLE_COUNT;
+        s32 count1 = (lanes & 1) != 0 ? 1 : TRUCK_CANDLE_COUNT;
+        s32 count4 = (lanes & 4) != 0 ? 1 : TRUCK_CANDLE_COUNT;
+
+        s32 stretch;
+        for (stretch = 0; stretch < TRUCK_CANDLE_STRETCHES; stretch++)
+        {
+            if ((laneTable[work->objectType[0]] & (1 << stretch)) == 0)
+                continue;
+
+            TruckTrackCandles *candles = &work->candles[i];
+
+            if (stretch == 0)
+            {
+                Truck__PlaceCandleArc(work, i, &candles->position[0][0][1][0], &candles->position[1][0][1][0], count2, 0x3556, -TRUCK_CURVE_RADIUS, -0x1555);
+                candles->rowFlags |= 1 << 1;
+            }
+            else if (stretch == 1)
+            {
+                Truck__PlaceCandleRow(work, i, &candles->position[0][1][0][0], &candles->position[1][1][0][0], count1, -0x30000, -0x38000);
+                Truck__PlaceCandleRow(work, i, &candles->position[0][1][1][0], &candles->position[1][1][1][0], count4, 0x30000, 0x38000);
+                candles->rowFlags |= (1 << 2) | (1 << 3);
+            }
+            else
+            {
+                Truck__PlaceCandleArc(work, i, &candles->position[0][2][0][0], &candles->position[1][2][0][0], count2, 0x8000 - 0x3556, TRUCK_CURVE_RADIUS, 0x1555);
+                candles->rowFlags |= 1 << 4;
+            }
+        }
+    }
 #else
 // clang-format off
 	stmdb sp!, {r3, r4, r5, r6, r7, r8, r9, r10, r11, lr}

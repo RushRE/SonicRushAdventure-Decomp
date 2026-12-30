@@ -7,7 +7,7 @@
 #include <hub/cviMapIcon.hpp>
 #include <game/graphics/sprite.h>
 #include <game/graphics/paletteAnimation.h>
-#include <game/graphics/unknown2056C5C.h>
+#include <game/graphics/spritePicture.h>
 #include <hub/hubBgCircleEffect.h>
 #include <game/save/saveGame.h>
 
@@ -86,7 +86,7 @@ public:
     HubConstructionCompletePulse constructionCompletePulse;
     u16 unknownStartX;
     u16 unknownStartY;
-    Unknown2056FDC unknown;
+    SpritePicture unknown;
 
     // --------------------
     // MEMBER FUNCTIONS

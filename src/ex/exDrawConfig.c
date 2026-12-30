@@ -2,7 +2,7 @@
 #include <ex/system/exDrawReq.h>
 #include <ex/system/exDrawFade.h>
 #include <game/graphics/drawState.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 #include <ex/system/exSystem.h>
 #include <ex/boss/exBoss.h>
 #include <ex/system/exUtils.h>

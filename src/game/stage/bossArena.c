@@ -1,5 +1,5 @@
 #include <game/stage/bossArena.h>
-#include <game/math/unknown2066510.h>
+#include <game/math/vecMath.h>
 #include <game/graphics/background.h>
 
 // --------------------
@@ -17,14 +17,16 @@ static Task *bossArenaTaskSingleton;
 
 const u32 BossArena__explosionFXSpawnTime[3] = { 90, 135, 150 };
 
-NOT_DECOMPILED const BossArenaFunc1 BossArena__CamFuncTable[BOSSARENA_TYPE_COUNT];
-NOT_DECOMPILED const BossArenaFunc2 BossArena__MainFuncTable[BOSSARENACAMERA_TYPE_COUNT];
+#ifdef NON_MATCHING
+static const BossArenaFunc1 BossArena__CamFuncTable[BOSSARENACAMERA_TYPE_COUNT] = { BossArena__CamFunc_Type0, BossArena__CamFunc_Type1 };
 
-// static const BossArenaFunc1 BossArena__CamFuncTable[BOSSARENA_TYPE_COUNT] = { BossArena__CamFunc_Type0, BossArena__CamFunc_Type1 };
-//
-// static const BossArenaFunc2 BossArena__MainFuncTable[BOSSARENACAMERA_TYPE_COUNT] = {
-//     BossArena__MainFunc_Type0, BossArena__MainFunc_Type1, BossArena__MainFunc_Type2, BossArena__MainFunc_Type3, BossArena__MainFunc_Type4,
-// };
+static const BossArenaFunc2 BossArena__MainFuncTable[BOSSARENA_TYPE_COUNT] = {
+    BossArena__MainFunc_Type0, BossArena__MainFunc_Type1, BossArena__MainFunc_Type2, BossArena__MainFunc_Type3, BossArena__MainFunc_Type4,
+};
+#else
+NOT_DECOMPILED const BossArenaFunc1 BossArena__CamFuncTable[BOSSARENACAMERA_TYPE_COUNT];
+NOT_DECOMPILED const BossArenaFunc2 BossArena__MainFuncTable[BOSSARENA_TYPE_COUNT];
+#endif
 
 // --------------------
 // FUNCTIONS
@@ -54,9 +56,9 @@ NONMATCH_FUNC void BossArena__Create(BossArenaType type, u32 priority)
 
     unknown->field_10      = 0;
     unknown->field_18      = 0;
-    unknown->field_1C      = VRAM_GET_PALETTE_COLOR(VRAMSystem__VRAM_PALETTE_BG[GRAPHICS_ENGINE_A], 0);
+    unknown->palettePtr    = VRAMSystem__VRAM_PALETTE_BG[GRAPHICS_ENGINE_A];
     unknown->field_20      = 0;
-    unknown->field_24      = VRAM_GET_PALETTE_COLOR(VRAMSystem__VRAM_BG[GRAPHICS_ENGINE_A], 0);
+    unknown->pixelsPtr     = (u32)VRAMSystem__VRAM_BG[GRAPHICS_ENGINE_A];
     unknown->mappingsMode  = MAPPINGS_MODE_TEXT_512x256_A;
     unknown->displayWidth  = BOSSARENA_BACKGROUND_TILE_WIDTH;
     unknown->displayHeight = BOSSARENA_BACKGROUND_TILE_HEIGHT;
@@ -406,7 +408,7 @@ void BossArena__Func_2039AD4(VecFx32 *camPos, VecFx32 *camTarget, VecFx32 *camUp
     cam1Target0->x = camPos->x + MultiplyFX((targetDist >> 1), camLookDir.x);
     cam1Target0->y = camPos->y + MultiplyFX((targetDist >> 1), camLookDir.y);
     cam1Target0->z = camPos->z + MultiplyFX((targetDist >> 1), camLookDir.z);
-    Unknown2066510__Func_20668A8(&vec2, -aspectRatio >> 1, &camTargetLocalPos, cam1Target1);
+    VecMath__RotateAroundAxis(&vec2, -aspectRatio >> 1, &camTargetLocalPos, cam1Target1);
     VEC_Add(cam1Target0, cam1Target1, cam1Target1);
 
     *outCam1Up = *camUp;
@@ -414,7 +416,7 @@ void BossArena__Func_2039AD4(VecFx32 *camPos, VecFx32 *camTarget, VecFx32 *camUp
     cam2Target0->x = camPos->x - MultiplyFX((targetDist >> 1), camLookDir.x);
     cam2Target0->y = camPos->y - MultiplyFX((targetDist >> 1), camLookDir.y);
     cam2Target0->z = camPos->z - MultiplyFX((targetDist >> 1), camLookDir.z);
-    Unknown2066510__Func_20668A8(&vec2, aspectRatio >> 1, &camTargetLocalPos, cam2Target1);
+    VecMath__RotateAroundAxis(&vec2, aspectRatio >> 1, &camTargetLocalPos, cam2Target1);
     VEC_Add(cam2Target0, cam2Target1, cam2Target1);
 
     *outCam2Up = *camUp;
@@ -426,7 +428,7 @@ NONMATCH_FUNC void BossArena__Func_2039CA4(s16 *xz, s16 *y, VecFx32 *camPos, Vec
 #ifdef NON_MATCHING
     VecFx32 lookDir;
     VecFx32 dest;
-    Unknown206703C unknown;
+    VecMathPlane plane;
 
     VEC_Subtract(camTarget, camPos, &lookDir);
     *xz = left + FX32_TO_WHOLE((FX_Atan2Idx(lookDir.z, lookDir.x) >> 4) * a5);
@@ -434,11 +436,11 @@ NONMATCH_FUNC void BossArena__Func_2039CA4(s16 *xz, s16 *y, VecFx32 *camPos, Vec
 
     VecFx32 vec = { 0 };
 
-    VEC_Set(&unknown.pos, FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(0.0));
-    unknown.w = -camPos->y;
+    VEC_Set(&plane.normal, FLOAT_TO_FX32(0.0), FLOAT_TO_FX32(1.0), FLOAT_TO_FX32(0.0));
+    plane.d = -camPos->y;
 
-    s32 angle = Math__Func_207B14C(Unknown2066510__Func_20670CC(&unknown.pos, &dest));
-    if (Unknown2066510__Func_20670B4(&unknown, camTarget) < 0)
+    s32 angle = Math__Func_207B14C(VecMath__GetAbsCos(&plane.normal, &dest));
+    if (VecMath__GetPlaneDistance(&plane, camTarget) < 0)
         angle = (u16)-angle;
 
     *y = right + FX32_TO_WHOLE((((-(s16)angle >> 2) + FLOAT_TO_FX32(1.0)) >> 1) * a6);
@@ -479,12 +481,12 @@ NONMATCH_FUNC void BossArena__Func_2039CA4(s16 *xz, s16 *y, VecFx32 *camPos, Vec
 	rsb r2, r1, #0
 	add r1, sp, #0x10
 	str r2, [sp, #0xc]
-	bl Unknown2066510__Func_20670CC
+	bl VecMath__GetAbsCos
 	bl Math__Func_207B14C
 	mov r1, r4
 	mov r4, r0
 	add r0, sp, #0
-	bl Unknown2066510__Func_20670B4
+	bl VecMath__GetPlaneDistance
 	cmp r0, #0
 	rsblt r0, r4, #0
 	movlt r0, r0, lsl #0x10
@@ -519,11 +521,11 @@ NONMATCH_FUNC void BossArena__InitCamera(BossArenaCamera *camera)
     MI_CpuClear16(camera, sizeof(*camera));
 
     camera->type                      = BOSSARENACAMERA_TYPE_1;
-    camera->camera.config.projFOV     = FLOAT_DEG_TO_IDX(30.0);
-    camera->camera.config.projNear    = FLOAT_TO_FX32(1.0);
-    camera->camera.config.projFar     = FLOAT_TO_FX32(2048.0);
-    camera->camera.config.aspectRatio = FLOAT_TO_FX32(1.3333);
-    camera->camera.config.projScaleW  = FLOAT_TO_FX32(1.0);
+    camera->camera.projection.fov = FLOAT_DEG_TO_IDX(30.0);
+    camera->camera.projection.nearPlane = FLOAT_TO_FX32(1.0);
+    camera->camera.projection.farPlane = FLOAT_TO_FX32(2048.0);
+    camera->camera.projection.aspectRatio = FLOAT_TO_FX32(1.3333);
+    camera->camera.projection.scaleW = FLOAT_TO_FX32(1.0);
 
     camera->upDir.x = FLOAT_TO_FX32(0.0);
     camera->upDir.y = FLOAT_TO_FX32(1.0);
@@ -862,7 +864,8 @@ NONMATCH_FUNC void BossArena__DrawBackground2D(BossArenaBackground *background, 
     RenderCoreGFXControl *gfxControl;
     if (GetSwapBuffer3DTask() != NULL)
     {
-        gfxControl = &GetSwapBuffer3DWork()->gfxControl[SwapBuffer3D_GetPrimaryScreen() != SWAPBUFFER3D_PRIMARY_BOTTOM ? GRAPHICS_ENGINE_A : GRAPHICS_ENGINE_B];
+        s32 engine = SwapBuffer3D_GetPrimaryScreen() != SWAPBUFFER3D_PRIMARY_BOTTOM ? GRAPHICS_ENGINE_A : GRAPHICS_ENGINE_B;
+        gfxControl = &GetSwapBuffer3DWork()->gfxControl[engine];
     }
     else
     {
